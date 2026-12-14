@@ -17,6 +17,7 @@ extends SceneTree
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tests/playthrough.gd -- --scenario=walk --seed=1
 
 const BotProfiles := preload("res://tests/bot_profiles.gd")
+const RouteFollow := preload("res://tests/route_follow.gd")
 ## Distance (m) within which the bot reacts to a winding-up enemy.
 const DODGE_REACT_RANGE := 5.0
 ## Metres past the safe room's centre at which a run counts as having reached it.
@@ -61,7 +62,7 @@ var breath_cd := 0.0
 var bad_breaths := 0
 var difficulty_sum := 0.0
 var difficulty_frames := 0
-var dodges_back := 0 # dodges that lost ground (moved away from the current heading)
+var dodges_back := 0 # dodges that lost ground (moved against the route direction)
 var dodge_forward_p := 1.0 # chance a dodge picks the side that keeps ground; profiles draw it lower
 var downed_count := 0
 var downed_time := -1.0
@@ -91,6 +92,7 @@ var min_spawn_dist := 999.0
 var heading := Vector3.FORWARD
 var first_hit_time := -1.0
 var gates_live := 0
+var nav_iterations := ""
 var gates_loaded := 0
 var gates_fired := 0
 var gate_enemies := 0
@@ -146,11 +148,13 @@ var keep_waits := 0
 var keep_wait_time := 0.0
 
 
+## The last --name=value wins, so a caller can put defaults first and override them after.
 func _arg(name: String, default: String) -> String:
+	var found := default
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--%s=" % name):
-			return a.substr(name.length() + 3)
-	return default
+			found = a.substr(name.length() + 3)
+	return found
 
 
 func _initialize() -> void:
@@ -315,7 +319,15 @@ func _hook_enemy_damage() -> void:
 
 
 func _run() -> void:
-	for i in 10: await physics_frame
+	# Record the navigation map's iteration id on each of the first physics frames. With every async
+	# navigation setting off the timeline is the same on every run; it is part of RESULT so a repeat
+	# check (serial or parallel) notices a baked navmesh that reaches the map on a different frame.
+	var nav_map := root.get_world_3d().navigation_map
+	var nav_ids: PackedStringArray = []
+	for i in 10:
+		await physics_frame
+		nav_ids.append(str(NavigationServer3D.map_get_iteration_id(nav_map)))
+	nav_iterations = ",".join(nav_ids)
 	_connect_survivor()
 	_setup_profile()
 	_read_route_markers()
@@ -388,6 +400,7 @@ func _run() -> void:
 		"gave_up_chase_beside_survivor": gave_up_beside,
 		"chase_lost_sight_fraction": (float(chase_lost_frames) / chase_frames) if chase_frames > 0 else 0.0,
 		"end_time": t,
+		"nav_iterations": nav_iterations,
 		"first_hit_time": first_hit_time,
 		"min_telegraph": min_telegraph if min_telegraph < 900.0 else -1.0,
 		"hits_dodge_ready": hits_dodge_ready,
@@ -484,13 +497,9 @@ func _steer() -> void:
 		replans += 1
 		still_t = 0.0
 	# A dodge or a knockback can carry the survivor past its current waypoint. Never walk back to
-	# touch it: once the survivor is beyond a waypoint along the leg to the next one, move on.
-	while path_i < path.size() - 1 and stray_target == Vector3.INF:
-		var leg := path[path_i + 1] - path[path_i]
-		var past := survivor.global_position - path[path_i]
-		if Vector2(leg.x, leg.z).dot(Vector2(past.x, past.z)) <= 0.0:
-			break
-		path_i += 1
+	# touch it: once the survivor is beyond a waypoint along the route direction, move on.
+	if stray_target == Vector3.INF:
+		path_i = RouteFollow.skip_passed(path, path_i, survivor.global_position)
 	var p := path[path_i]
 	if stray_target != Vector3.INF:
 		p = stray_target
@@ -535,13 +544,18 @@ func _auto_dodge() -> void:
 			# the pack catch up again, so pick the side that keeps ground toward the goal, unless the
 			# profile fumbles the choice (then keep the arbitrary side).
 			var pick_forward := dodge_forward_p >= 1.0 or bot_rng.randf() < dodge_forward_p
-			if pick_forward and side.dot(heading) < 0.0:
+			# "Forward" is the route direction, not the heading: when the survivor is walking back to a
+			# waypoint behind it, the heading points the wrong way.
+			var route := RouteFollow.direction(path, path_i)
+			if route == Vector3.ZERO:
+				route = heading
+			if pick_forward and side.dot(route) < 0.0:
 				side = -side
 			if (smart_dodge or pick_forward) and not _clear(side) and _clear(-side):
 				side = -side
 			if survivor.dodge(side):
 				dodges += 1
-				if side.dot(heading) < -0.3:
+				if side.dot(route) < -0.3:
 					dodges_back += 1
 
 

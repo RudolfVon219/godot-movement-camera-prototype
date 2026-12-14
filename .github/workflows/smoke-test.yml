@@ -76,5 +76,15 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' breathing.log
 
+      - name: Run bot route-following checks
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/route_test.gd 2>&1 | tee route.log
+          if grep -E '^(SCRIPT ERROR|ERROR):' route.log; then
+            echo "::error::Godot reported script errors during the route test"
+            exit 1
+          fi
+          grep -q '^ALL CHECKS PASSED' route.log
+
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot
