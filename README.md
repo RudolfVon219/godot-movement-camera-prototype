@@ -141,7 +141,7 @@ The director estimates how well the survivor is coping and moves a difficulty le
 - **Time for struggling players:** the level also buys time, never extra enemies. At level -1 the minimum relax pause between waves is x2.0, normal peaks are x0.5, the alarm's forced peak is x0.7 and a downed survivor bleeds out after 1.5x as long (67.5 s instead of 45 s). At level 0, and with adaptation off, all of these are x1. At level +1 they move modestly the other way: relax x0.85, peaks x1.15, alarm peak x1.1, bleed-out x0.9. The post-hit grace window is not scaled, because it would act as damage avoidance rather than time. The HUD shows the current relax and bleed-out multipliers; RESULT reports `relax_scale` and `bleed_out_scale`.
 - **Bounds:** the level is clamped to `min_level`..`max_level`. It rises by at most 0.01 per second and falls by at most 0.08 per second, so changes are gradual.
 - **Switch:** `Director.adaptive` (export), or the project setting `game/difficulty/adaptive` when present. The playthrough bot takes `--adaptive=on|off`, and RESULT reports `adaptive`, `difficulty_final`, `difficulty_mean`, `difficulty_min`, `difficulty_max` and `skill_estimate`. The combat HUD shows the level and the estimate.
-- **Checks:** `godot --headless --path . --script res://tests/difficulty_test.gd`.
+- **Checks:** `godot --headless --path . --script res://tests/difficulty_test.gd` tests the estimate and the tuning resource. `tests/director_test.gd` tests the director itself: a struggling survivor lowers the level and a cruising one raises it, and that level moves the spawn interval, the gate wave size and the brute chance. It fails if the director ignores performance or any of those three levers is disconnected. CI runs both.
 
 ## Project layout
 

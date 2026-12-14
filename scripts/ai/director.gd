@@ -148,7 +148,6 @@ var difficulty_min: float = 0.0
 var difficulty_max: float = 0.0
 ## The survivor performance estimate that drives difficulty_level.
 var performance: PlayerPerformance
-var _chasing: int = 0
 var _last_goal_distance: float = NAN
 
 
@@ -352,7 +351,6 @@ func _update_stress(delta: float) -> void:
 		if enemy.target == survivor and enemy.state != Enemy.State.DEAD \
 				and enemy.global_position.distance_to(survivor.global_position) <= proximity_radius:
 			chasing += 1
-	_chasing = chasing
 	if chasing > 0:
 		add_stress(proximity_stress_per_second * chasing * delta)
 	else:

@@ -24,6 +24,19 @@ const DODGE_REACT_RANGE := 5.0
 const GOAL_MARGIN := 1.75
 ## Metres before the goal within which a skilled bot pushes on instead of regrouping.
 const NEAR_GOAL_DISTANCE := 21.0
+## Breathing (see _bot_breathes). Seconds before the bot rolls again after a calm breath ends...
+const BREATH_RETRY_AFTER_CALM := 6.0
+## ...after a bad-moment breath ends...
+const BREATH_RETRY_AFTER_BAD := 8.0
+## ...and between rolls while hurt and not breathing.
+const BREATH_ROLL_INTERVAL := 4.0
+## A bad-moment breath lasts a random time in this range, in seconds.
+const BAD_BREATH_MIN := 1.5
+const BAD_BREATH_MAX := 3.0
+## No awake enemy within this many metres makes a moment calm.
+const CALM_RADIUS := 10.0
+## The bot stops breathing this fraction of max health below the breath cap, so it never aims at the exact cap.
+const BREATH_CAP_MARGIN := 0.01
 
 ## Simulated seconds per physics frame, from the project's physics tick rate.
 var physics_step: float = 1.0 / Engine.physics_ticks_per_second
@@ -708,40 +721,40 @@ func _bot_breathes() -> bool:
 		breath_mode = 0
 		return false
 	var hp := survivor.health.current / survivor.health.max_health
-	var cap := survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health) - 0.01
+	var cap := survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health) - BREATH_CAP_MARGIN
 	var calm := _calm()
 	if breath_mode == 1:
 		if calm and hp < cap:
 			return true
 		breath_mode = 0
-		breath_cd = 6.0
+		breath_cd = BREATH_RETRY_AFTER_CALM
 	elif breath_mode == 2:
 		breath_left -= physics_step
 		if breath_left > 0.0 and hp < cap:
 			return true
 		breath_mode = 0
-		breath_cd = 8.0
+		breath_cd = BREATH_RETRY_AFTER_BAD
 	breath_cd -= physics_step
 	if breath_cd > 0.0 or hp >= breathe_threshold:
 		return false
-	breath_cd = 4.0
+	breath_cd = BREATH_ROLL_INTERVAL
 	if calm:
 		if bot_rng.randf() < breathe_chance:
 			breath_mode = 1
 			return true
 	elif bot_rng.randf() < breathe_bad_chance:
 		breath_mode = 2
-		breath_left = bot_rng.randf_range(1.5, 3.0)
+		breath_left = bot_rng.randf_range(BAD_BREATH_MIN, BAD_BREATH_MAX)
 		bad_breaths += 1
 		return true
 	return false
 
 
-## No living, awake enemy within 10 m.
+## No living, awake enemy within CALM_RADIUS.
 func _calm() -> bool:
 	for n in get_nodes_in_group(Enemy.GROUP):
 		var e := n as Enemy
-		if not e.is_dead() and e.state != Enemy.State.AMBUSH and e.global_position.distance_to(survivor.global_position) < 10.0:
+		if not e.is_dead() and e.state != Enemy.State.AMBUSH and e.global_position.distance_to(survivor.global_position) < CALM_RADIUS:
 			return false
 	return true
 
