@@ -40,7 +40,7 @@ All actions are defined in `project.godot` under the Input Map, so they can be r
 1. Install **Godot 4.4 or newer** (standard build, no .NET needed) from <https://godotengine.org/download>.
 2. Clone this repository:
    ```
-   git clone https://github.com/qumingjie764-gif/godot-movement-camera-prototype.git
+   git clone https://github.com/RudolfVon219/godot-movement-camera-prototype.git
    ```
 3. Open Godot, choose **Import**, and select `project.godot` in the cloned folder.
 4. Press **F5** (Run Project). The main scene is `scenes/main.tscn`.
@@ -193,4 +193,4 @@ docs/screenshot.png      Screenshot used in this README
 
 ## License
 
-[MIT](LICENSE), copyright 2026 qumingjie764-gif.
+[MIT](LICENSE), copyright 2026 RudolfVon219.
