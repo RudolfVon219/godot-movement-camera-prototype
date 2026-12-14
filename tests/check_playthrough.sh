@@ -36,5 +36,11 @@ for args in "" "--profile=novice" "--profile=skilled --scenario=sprint --seed=3 
   b=$(run $args | grep '^RESULT ' || true)
   if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "PASS: repeatable RESULT ($label)"; else echo "FAIL: RESULT differs between two runs with the same flags ($label)"; fail=1; fi
 done
+out=$(run --adaptive=off)
+echo "$out" | grep '^RESULT ' | sed 's/^RESULT //' | python3 -c "
+import json,sys
+r=json.load(sys.stdin)
+assert r['adaptive'] is False and r['difficulty_min']==0 and r['difficulty_max']==0, r
+print('PASS: --adaptive=off keeps the baseline difficulty')" || fail=1
 if run --profile=bogus >/dev/null 2>&1; then echo "FAIL: unknown profile should exit non-zero"; fail=1; else echo "PASS: unknown profile exits non-zero"; fi
 [ $fail -eq 0 ] && echo "ALL PLAYTHROUGH CHECKS PASSED" || { echo "PLAYTHROUGH CHECKS FAILED"; exit 1; }

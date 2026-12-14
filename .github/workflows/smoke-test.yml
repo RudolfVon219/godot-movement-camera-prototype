@@ -56,5 +56,15 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' profile.log
 
+      - name: Run adaptive difficulty checks
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/difficulty_test.gd 2>&1 | tee difficulty.log
+          if grep -E '^(SCRIPT ERROR|ERROR):' difficulty.log; then
+            echo "::error::Godot reported script errors during the difficulty test"
+            exit 1
+          fi
+          grep -q '^ALL CHECKS PASSED' difficulty.log
+
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot

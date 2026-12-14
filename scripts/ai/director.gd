@@ -112,6 +112,21 @@ enum Phase { BUILD_UP, PEAK, RELAX, SAFE }
 ## fraction of its planned enemies (never fewer than one).
 @export_range(0.0, 1.0, 0.05) var gate_stress_scale: float = 0.5
 
+@export_group("Adaptive difficulty")
+## Adapt the pacing to how well the survivor is coping (see DifficultyTuning and PlayerPerformance).
+## When off, difficulty stays at the baseline (level 0: the values above, unchanged). The project
+## setting game/difficulty/adaptive, when present, sets the starting value.
+@export var adaptive: bool = true:
+	set(value):
+		adaptive = value
+		if not adaptive:
+			difficulty_level = 0.0
+## Where the survivor is heading (the level's safe room). Progress toward it is one of the
+## performance signals; without it, progress is left out.
+@export var goal: Node3D
+## Bounds, rates and lever multipliers. A default DifficultyTuning is used when empty.
+@export var difficulty_tuning: DifficultyTuning
+
 @export_group("Safe room")
 ## Stress lost per second inside a safe room.
 @export_range(0.0, 200.0, 1.0) var safe_stress_decay_per_second: float = 20.0
@@ -126,14 +141,30 @@ var _current_peak_duration: float = 0.0
 var _safe_room_count: int = 0
 ## Seed used by the last plan_gates() call.
 var last_gate_seed: int = 0
+## Current difficulty level, -1 (easiest) .. 0 (baseline) .. +1 (hardest). Moves gradually.
+var difficulty_level: float = 0.0
+## Lowest and highest level reached so far (for tuning reports).
+var difficulty_min: float = 0.0
+var difficulty_max: float = 0.0
+## The survivor performance estimate that drives difficulty_level.
+var performance: PlayerPerformance
+var _chasing: int = 0
+var _last_goal_distance: float = NAN
 
 
 func _ready() -> void:
 	add_to_group(NoiseBus.GROUP)
 	_spawn_timer = initial_delay
 	_current_peak_duration = peak_duration
+	if ProjectSettings.has_setting("game/difficulty/adaptive"):
+		adaptive = bool(ProjectSettings.get_setting("game/difficulty/adaptive"))
+	if difficulty_tuning == null:
+		difficulty_tuning = DifficultyTuning.new()
+	performance = PlayerPerformance.new(difficulty_tuning)
 	if survivor != null:
 		survivor.health.damaged.connect(_on_survivor_damaged)
+		survivor.downed.connect(performance.note_down)
+		survivor.dodged.connect(func(_direction: Vector3) -> void: performance.note_dodge())
 	if enemy_container == null:
 		enemy_container = get_parent() as Node3D
 	plan_gates()
@@ -144,6 +175,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_phase_time += delta
 	_update_stress(delta)
+	_update_difficulty(delta)
 	_update_phase()
 	_update_spawning(delta)
 
@@ -189,7 +221,7 @@ func exit_safe_room() -> void:
 
 
 func spawns_allowed() -> bool:
-	return active and phase != Phase.SAFE and phase != Phase.RELAX and alive_enemy_count() < max_alive
+	return active and phase != Phase.SAFE and phase != Phase.RELAX and alive_enemy_count() < effective_max_alive()
 
 
 ## Spawns one enemy at a valid spawn point and sends it after the survivor.
@@ -201,9 +233,10 @@ func spawn_enemy() -> Enemy:
 	if point == null:
 		return null
 	var scene := enemy_scene
-	if brute_scene != null and randf() < brute_chance:
+	if brute_scene != null and randf() < clampf(brute_chance * _lever(difficulty_tuning.brute_chance_easy, difficulty_tuning.brute_chance_hard), 0.0, 1.0):
 		scene = brute_scene
 	var enemy := scene.instantiate() as Enemy
+	tune_enemy(enemy)
 	enemy_container.add_child(enemy)
 	enemy.global_position = point.global_position
 	enemy.reset_physics_interpolation()
@@ -259,8 +292,37 @@ func request_gate_enemies(gate: Gate) -> int:
 	if not gate.armed or not gate_allowed():
 		return 0
 	var scale := lerpf(1.0, gate_stress_scale, clampf(stress / 100.0, 0.0, 1.0))
+	scale *= _lever(difficulty_tuning.gate_size_easy, difficulty_tuning.gate_size_hard)
 	var count := maxi(1, roundi(gate.planned_count * scale))
-	return clampi(count, 0, max_alive - alive_enemy_count())
+	return clampi(count, 0, effective_max_alive() - alive_enemy_count())
+
+
+## Applies the current difficulty to a newly created enemy (attack windup and attack damage).
+## Gates call this too. Call it before the enemy enters the tree.
+func tune_enemy(enemy: Enemy) -> void:
+	if difficulty_tuning == null:
+		return
+	enemy.windup_time *= _lever(difficulty_tuning.windup_easy, difficulty_tuning.windup_hard)
+	var damage_scale := _lever(difficulty_tuning.enemy_damage_easy, difficulty_tuning.enemy_damage_hard)
+	for node in enemy.find_children("*", "", true, false):
+		if node is Hitbox:
+			(node as Hitbox).damage *= damage_scale
+
+
+## Most enemies allowed alive at once at the current difficulty (never below 1).
+func effective_max_alive() -> int:
+	if difficulty_tuning == null:
+		return max_alive
+	return maxi(1, roundi(max_alive * _lever(difficulty_tuning.max_alive_easy, difficulty_tuning.max_alive_hard)))
+
+
+## Multiplier for a lever at the current difficulty level (1.0 at level 0 or when adaptation is off).
+func _lever(easy: float, hard: float) -> float:
+	return DifficultyTuning.scale_at(difficulty_level, easy, hard)
+
+
+func _spawn_interval(base: float) -> float:
+	return base * _lever(difficulty_tuning.spawn_interval_easy, difficulty_tuning.spawn_interval_hard)
 
 
 func alive_enemy_count() -> int:
@@ -284,6 +346,7 @@ func get_phase_time() -> float:
 
 func _on_survivor_damaged(amount: float, _hit: HitData) -> void:
 	if active:
+		performance.note_damage(amount)
 		add_stress(amount * stress_per_damage)
 
 
@@ -297,23 +360,48 @@ func _update_stress(delta: float) -> void:
 		if enemy.target == survivor and enemy.state != Enemy.State.DEAD \
 				and enemy.global_position.distance_to(survivor.global_position) <= proximity_radius:
 			chasing += 1
+	_chasing = chasing
 	if chasing > 0:
 		add_stress(proximity_stress_per_second * chasing * delta)
 	else:
 		add_stress(-stress_decay_per_second * delta)
 
 
+func _update_difficulty(delta: float) -> void:
+	if phase == Phase.SAFE:
+		return
+	var approach := NAN
+	if goal != null:
+		var to_goal := goal.global_position - survivor.global_position
+		var d := Vector2(to_goal.x, to_goal.z).length()
+		if not is_nan(_last_goal_distance) and delta > 0.0:
+			approach = (_last_goal_distance - d) / delta
+		_last_goal_distance = d
+	performance.step(delta, survivor.health.current / maxf(1.0, survivor.health.max_health), approach)
+	if not adaptive:
+		return
+	var target := performance.target_level()
+	var rate := difficulty_tuning.max_level_rise_rate if target > difficulty_level else difficulty_tuning.max_level_fall_rate
+	difficulty_level = clampf(move_toward(difficulty_level, target, rate * delta),
+			difficulty_tuning.min_level, difficulty_tuning.max_level)
+	if difficulty_level < 0.0 and _chasing == 0 and not survivor.is_downed():
+		survivor.health.heal(difficulty_tuning.relief_heal_per_second * -difficulty_level * delta)
+	difficulty_min = minf(difficulty_min, difficulty_level)
+	difficulty_max = maxf(difficulty_max, difficulty_level)
+
+
 func _update_phase() -> void:
 	match phase:
 		Phase.BUILD_UP:
 			if stress >= peak_threshold:
-				_current_peak_duration = peak_duration
+				_current_peak_duration = peak_duration * _lever(difficulty_tuning.peak_duration_easy, difficulty_tuning.peak_duration_hard)
 				_set_phase(Phase.PEAK)
 		Phase.PEAK:
 			if _phase_time >= _current_peak_duration:
 				_set_phase(Phase.RELAX)
 		Phase.RELAX:
-			if _phase_time >= relax_duration and stress <= relax_exit_stress:
+			if _phase_time >= relax_duration * _lever(difficulty_tuning.relax_duration_easy, difficulty_tuning.relax_duration_hard) \
+					and stress <= relax_exit_stress:
 				_set_phase(Phase.BUILD_UP)
 		Phase.SAFE:
 			pass
@@ -325,7 +413,7 @@ func _update_spawning(delta: float) -> void:
 	_spawn_timer -= delta
 	if _spawn_timer > 0.0:
 		return
-	_spawn_timer = peak_spawn_interval if phase == Phase.PEAK else build_up_spawn_interval
+	_spawn_timer = _spawn_interval(peak_spawn_interval if phase == Phase.PEAK else build_up_spawn_interval)
 	spawn_enemy()
 
 
@@ -338,7 +426,7 @@ func _set_phase(new_phase: Phase) -> void:
 	if new_phase == Phase.PEAK:
 		_spawn_timer = 0.0
 	elif new_phase == Phase.BUILD_UP:
-		_spawn_timer = build_up_spawn_interval
+		_spawn_timer = _spawn_interval(build_up_spawn_interval)
 	phase_changed.emit(new_phase, old)
 
 

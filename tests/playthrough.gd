@@ -51,6 +51,8 @@ var stalled_time := 0.0
 var hits := 0
 var damage := 0.0
 var dodges := 0
+var difficulty_sum := 0.0
+var difficulty_frames := 0
 var dodges_back := 0 # dodges that lost ground (moved away from the current heading)
 var dodge_forward_p := 1.0 # chance a dodge picks the side that keeps ground; profiles draw it lower
 var downed_count := 0
@@ -188,6 +190,9 @@ func _initialize() -> void:
 	survivor = field.get_node("Survivor")
 	rig = field.get_node("CameraRig")
 	director = field.get_node("Director")
+	# --adaptive=on|off: adaptive difficulty (default: the director's own setting, on).
+	if _arg("adaptive", "") != "":
+		director.adaptive = _arg("adaptive", "") == "on"
 	director.phase_changed.connect(_on_phase)
 	director.crescendo_started.connect(func(_o: Vector3) -> void: crescendo_time = t)
 	_run()
@@ -321,6 +326,8 @@ func _run() -> void:
 		_update_awareness()
 		_steer()
 		_auto_dodge()
+		difficulty_sum += director.difficulty_level
+		difficulty_frames += 1
 		if trace and int(t / physics_step + 0.5) % trace_every == 0:
 			_trace()
 		for n in get_nodes_in_group(Enemy.GROUP):
@@ -338,6 +345,12 @@ func _run() -> void:
 		"hits": hits,
 		"damage": damage,
 		"dodges": dodges,
+		"adaptive": director.adaptive,
+		"difficulty_final": director.difficulty_level,
+		"difficulty_mean": difficulty_sum / maxf(1.0, difficulty_frames),
+		"difficulty_min": director.difficulty_min,
+		"difficulty_max": director.difficulty_max,
+		"skill_estimate": director.performance.skill,
 		"dodges_back": dodges_back,
 		"downed": downed_count > 0,
 		"downed_count": downed_count,

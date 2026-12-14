@@ -804,8 +804,9 @@ transform = Transform3D(-1, 0, 0, 0, 1, 0, -0, 0, -1, -6.2, 0.1, -2.3)
 [node name="Closet2" type="Marker3D" parent="Gates/Gate3/Closets"]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, -0, 0, -1, 6.2, 0.1, -2.3)
 
-[node name="Director" type="Node" parent="." node_paths=PackedStringArray("survivor", "spawn_points", "enemy_container", "gates")]
+[node name="Director" type="Node" parent="." node_paths=PackedStringArray("survivor", "spawn_points", "enemy_container", "gates", "goal")]
 script = ExtResource("8_director")
+goal = NodePath("../SafeRoom")
 survivor = NodePath("../Survivor")
 spawn_points = NodePath("../SpawnPoints")
 enemy_container = NodePath("../Enemies")
