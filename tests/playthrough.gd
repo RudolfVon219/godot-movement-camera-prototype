@@ -17,12 +17,15 @@ extends SceneTree
 ## Run: godot --headless --path . --fixed-fps 60 --script res://tests/playthrough.gd -- --scenario=walk --seed=1
 
 const BotProfiles := preload("res://tests/bot_profiles.gd")
+const RouteFollow := preload("res://tests/route_follow.gd")
 ## Distance (m) within which the bot reacts to a winding-up enemy.
 const DODGE_REACT_RANGE := 5.0
 ## Metres past the safe room's centre at which a run counts as having reached it.
 const GOAL_MARGIN := 1.75
 ## Metres before the goal within which a skilled bot pushes on instead of regrouping.
 const NEAR_GOAL_DISTANCE := 21.0
+## A dodge side whose dot with the route direction is below this (in absolute value) counts as across the route.
+const DODGE_ACROSS_ROUTE := 0.35
 
 ## Simulated seconds per physics frame, from the project's physics tick rate.
 var physics_step: float = 1.0 / Engine.physics_ticks_per_second
@@ -51,6 +54,8 @@ var stalled_time := 0.0
 var hits := 0
 var damage := 0.0
 var dodges := 0
+var dodges_back := 0 # dodges that lost ground (moved against the route direction)
+var dodge_forward_p := 1.0 # chance a dodge picks the side that keeps ground; profiles draw it lower
 var downed_count := 0
 var downed_time := -1.0
 var safe_time := -1.0
@@ -353,6 +358,7 @@ func _run() -> void:
 		"hits": hits,
 		"damage": damage,
 		"dodges": dodges,
+		"dodges_back": dodges_back,
 		"downed": downed_count > 0,
 		"downed_count": downed_count,
 		"downed_time": downed_time,
@@ -463,6 +469,14 @@ func _steer() -> void:
 		path_i = mini(1, path.size() - 1)
 		replans += 1
 		still_t = 0.0
+	# A dodge or a knockback can carry the survivor past its current waypoint. Never walk back to
+	# touch it: once the survivor is beyond a waypoint along the route direction, move on.
+	# A stray target the survivor has been carried past (a dodge, a knockback) is dropped: walking back
+	# to it would mean going back through the pack.
+	if stray_target != Vector3.INF and RouteFollow.is_past_point(path, path_i, stray_target, survivor.global_position):
+		stray_target = Vector3.INF
+	if stray_target == Vector3.INF:
+		path_i = RouteFollow.skip_passed(path, path_i, survivor.global_position)
 	var p := path[path_i]
 	if stray_target != Vector3.INF:
 		p = stray_target
@@ -496,11 +510,34 @@ func _auto_dodge() -> void:
 				if survivor.can_dodge():
 					dodge_frames_suppressed += 1
 				continue
+			if not survivor.can_dodge():
+				continue
 			var side := (survivor.global_position - en.global_position).cross(Vector3.UP).normalized()
-			if smart_dodge and not _clear(side) and _clear(-side):
+			# Both sides clear the strike, but the survivor's heavy movement carries it several metres
+			# further after the dodge ends. Dodging back along the route throws away ground and lets
+			# the pack catch up again, so pick the side that keeps ground toward the goal, unless the
+			# profile fumbles the choice (then keep the arbitrary side).
+			var pick_forward := dodge_forward_p >= 1.0 or bot_rng.randf() < dodge_forward_p
+			# "Forward" is the route direction, not the heading: when the survivor is walking back to a
+			# waypoint behind it, the heading points the wrong way.
+			var route := RouteFollow.direction(path, path_i)
+			if route == Vector3.ZERO:
+				route = heading
+			# A side that is nearly across the route is no better forward than back: take the one that
+			# returns toward the route line, so the dodge plus its slide does not carry the survivor
+			# further off the route.
+			var toward := RouteFollow.toward_route(path, path_i, survivor.global_position)
+			if pick_forward and toward != Vector3.ZERO and absf(side.dot(route)) < DODGE_ACROSS_ROUTE:
+				if side.dot(toward) < 0.0:
+					side = -side
+			elif pick_forward and side.dot(route) < 0.0:
+				side = -side
+			if (smart_dodge or pick_forward) and not _clear(side) and _clear(-side):
 				side = -side
 			if survivor.dodge(side):
 				dodges += 1
+				if side.dot(route) < -0.3:
+					dodges_back += 1
 
 
 func _trace() -> void:
@@ -543,6 +580,7 @@ func _setup_profile() -> void:
 			ally.revive_delay_busy = Vector2(prof["revive_busy"][0], prof["revive_busy"][1])
 		if stage >= 2:
 			ally.health.died.connect(_on_ally_down)
+	dodge_forward_p = BotProfiles.draw(bot_rng, prof["dodge_forward_chance"])
 	if stage >= 2:
 		survivor.downed.connect(_start_caution)
 		hesitate_p = BotProfiles.draw(bot_rng, prof["hesitate_chance"])
