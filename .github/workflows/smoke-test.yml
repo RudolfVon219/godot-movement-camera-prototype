@@ -56,5 +56,5 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' profile.log
 
-      - name: Run short playthrough checks (no profile unchanged, each profile runs)
+      - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot

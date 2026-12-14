@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Short headless playthrough runs: no profile must report no profile activity; each profile must run
-# cleanly; an unknown profile must fail. Usage: tests/check_playthrough.sh [godot-binary]
+# cleanly; the same flags must give the same RESULT twice; an unknown profile must fail. Usage: tests/check_playthrough.sh [godot-binary]
 set -euo pipefail
 GODOT="${1:-godot}"
 run() { "$GODOT" --headless --path . --fixed-fps 60 --script res://tests/playthrough.gd -- --scenario=walk --seed=1 --duration=12 --gateroute "$@" 2>&1; }
@@ -29,5 +29,12 @@ import json,sys
 r=json.load(sys.stdin)
 assert r['profile_stage']==6, r
 print('PASS: --profile-stage=6 (spacing discipline) runs')" || fail=1
+# Repeatability: the same flags must give the same RESULT line run after run.
+for args in "" "--profile=novice" "--profile=skilled --scenario=sprint --seed=3 --duration=30"; do
+  label="$args"; [ -z "$label" ] && label="no profile"
+  a=$(run $args | grep '^RESULT ' || true)
+  b=$(run $args | grep '^RESULT ' || true)
+  if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "PASS: repeatable RESULT ($label)"; else echo "FAIL: RESULT differs between two runs with the same flags ($label)"; fail=1; fi
+done
 if run --profile=bogus >/dev/null 2>&1; then echo "FAIL: unknown profile should exit non-zero"; fail=1; else echo "PASS: unknown profile exits non-zero"; fi
 [ $fail -eq 0 ] && echo "ALL PLAYTHROUGH CHECKS PASSED" || { echo "PLAYTHROUGH CHECKS FAILED"; exit 1; }
