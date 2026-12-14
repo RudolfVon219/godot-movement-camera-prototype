@@ -28,6 +28,7 @@ const PROFILES := {
 		"callout_delay": [2.0, 4.0],  # inferred: s from the ally targeting it to the callout
 		"ally_spacing": [5.0, 7.0],    # inferred: m, allies follow this close (scene default 3.5)
 		"keep_close": [13.0, 16.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
+		"dodge_forward_chance": [0.4, 0.6],  # inferred: chance a dodge goes to the side that keeps ground toward the goal (else either side)
 		"abandon_near_goal": false,
 	},
 	"casual": {
@@ -48,6 +49,7 @@ const PROFILES := {
 		"callout_delay": [1.5, 3.0],  # inferred: s from the ally targeting it to the callout
 		"ally_spacing": [4.0, 6.0],    # inferred: m, allies follow this close (scene default 3.5)
 		"keep_close": [10.0, 13.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
+		"dodge_forward_chance": [0.55, 0.75],  # inferred: chance a dodge goes to the side that keeps ground toward the goal (else either side)
 		"abandon_near_goal": false,
 	},
 	"competent": {
@@ -68,6 +70,7 @@ const PROFILES := {
 		"callout_delay": [1.0, 2.0],  # inferred: s from the ally targeting it to the callout
 		"ally_spacing": [3.0, 4.0],    # inferred: m, allies follow this close (scene default 3.5)
 		"keep_close": [7.0, 10.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
+		"dodge_forward_chance": [0.75, 0.9],  # inferred: chance a dodge goes to the side that keeps ground toward the goal (else either side)
 		"abandon_near_goal": false,
 	},
 	"skilled": {
@@ -88,6 +91,7 @@ const PROFILES := {
 		"callout_delay": [0.5, 1.0],  # about 1 s seen in a skilled recording; range inferred: s from the ally targeting it to the callout
 		"ally_spacing": [2.0, 3.0],    # inferred: m, allies follow this close (scene default 3.5)
 		"keep_close": [5.0, 7.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
+		"dodge_forward_chance": [0.9, 1.0],  # inferred: chance a dodge goes to the side that keeps ground toward the goal (else either side)
 		"abandon_near_goal": true,
 	},
 }
