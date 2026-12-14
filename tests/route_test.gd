@@ -62,5 +62,17 @@ func _run() -> void:
 	_check(RouteFollow.direction(straight, straight.size() - 1) == Vector3.ZERO, "the route direction is zero at the last point")
 	_check(RouteFollow.direction(straight, 0).is_equal_approx(Vector3(0, 0, -1)), "the route direction on a straight route is the route")
 
+	# Stray targets: dropped once the survivor has been carried past them along the route.
+	var target := Vector3(-3.0, 0.5, -5.0)
+	_check(RouteFollow.is_past_point(straight, 0, target, Vector3(0, 0.5, -9.0)), "a survivor carried 4 m past a stray target has passed it")
+	_check(not RouteFollow.is_past_point(straight, 0, target, Vector3(0, 0.5, -5.5)), "...but not one only 0.5 m past it")
+	_check(not RouteFollow.is_past_point(straight, 0, target, Vector3(-2.0, 0.5, -2.0)), "...nor one still short of it")
+
+	# Dodge side across the route: toward the route line, and no preference on it.
+	_check(RouteFollow.toward_route(straight, 1, Vector3(4.0, 0.5, -3.0)).is_equal_approx(Vector3(-1, 0, 0)), "a survivor 4 m east of the route is pointed west, back to it")
+	_check(RouteFollow.toward_route(straight, 1, Vector3(-4.0, 0.5, -3.0)).is_equal_approx(Vector3(1, 0, 0)), "...and one 4 m west of it east")
+	_check(RouteFollow.toward_route(straight, 1, Vector3(0.5, 0.5, -3.0)) == Vector3.ZERO, "a survivor within a metre of the route has no preferred side")
+	_check(RouteFollow.toward_route(straight, straight.size() - 1, Vector3(4.0, 0.5, -9.0)) == Vector3.ZERO, "there is no route direction at the last point")
+
 	print("ALL CHECKS PASSED: 0 failure(s)" if _failures == 0 else "CHECKS FAILED: %d failure(s)" % _failures)
 	quit(1 if _failures > 0 else 0)

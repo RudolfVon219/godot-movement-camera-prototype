@@ -38,6 +38,9 @@ const CALM_RADIUS := 10.0
 ## The bot stops breathing this fraction of max health below the breath cap, so it never aims at the exact cap.
 const BREATH_CAP_MARGIN := 0.01
 
+## A dodge side whose dot with the route direction is below this (in absolute value) counts as across the route.
+const DODGE_ACROSS_ROUTE := 0.35
+
 ## Simulated seconds per physics frame, from the project's physics tick rate.
 var physics_step: float = 1.0 / Engine.physics_ticks_per_second
 
@@ -511,6 +514,10 @@ func _steer() -> void:
 		still_t = 0.0
 	# A dodge or a knockback can carry the survivor past its current waypoint. Never walk back to
 	# touch it: once the survivor is beyond a waypoint along the route direction, move on.
+	# A stray target the survivor has been carried past (a dodge, a knockback) is dropped: walking back
+	# to it would mean going back through the pack.
+	if stray_target != Vector3.INF and RouteFollow.is_past_point(path, path_i, stray_target, survivor.global_position):
+		stray_target = Vector3.INF
 	if stray_target == Vector3.INF:
 		path_i = RouteFollow.skip_passed(path, path_i, survivor.global_position)
 	var p := path[path_i]
@@ -562,7 +569,14 @@ func _auto_dodge() -> void:
 			var route := RouteFollow.direction(path, path_i)
 			if route == Vector3.ZERO:
 				route = heading
-			if pick_forward and side.dot(route) < 0.0:
+			# A side that is nearly across the route is no better forward than back: take the one that
+			# returns toward the route line, so the dodge plus its slide does not carry the survivor
+			# further off the route.
+			var toward := RouteFollow.toward_route(path, path_i, survivor.global_position)
+			if pick_forward and toward != Vector3.ZERO and absf(side.dot(route)) < DODGE_ACROSS_ROUTE:
+				if side.dot(toward) < 0.0:
+					side = -side
+			elif pick_forward and side.dot(route) < 0.0:
 				side = -side
 			if (smart_dodge or pick_forward) and not _clear(side) and _clear(-side):
 				side = -side
