@@ -33,6 +33,11 @@ func _release_all() -> void:
 		Input.action_release(action)
 
 
+## World position of the marker called `marker_name` under Level/TestMarkers (scenes/level.tscn).
+func _marker(marker_name: String) -> Vector3:
+	return (_main.get_node("Level/TestMarkers/" + marker_name) as Marker3D).global_position
+
+
 func _place_player(pos: Vector3) -> void:
 	_player.global_position = pos
 	_player.velocity = Vector3.ZERO
@@ -48,7 +53,7 @@ func _tap(action: String) -> void:
 
 
 func _measure_top_speed(sprint: bool) -> float:
-	_place_player(Vector3(0, 0.05, 30))
+	_place_player(_marker("OpenAreaA"))
 	await _frames(5)
 	Input.action_press("move_forward")
 	if sprint:
@@ -61,7 +66,7 @@ func _measure_top_speed(sprint: bool) -> float:
 
 
 func _measure_jump_height() -> float:
-	_place_player(Vector3(30, 0.05, 30))
+	_place_player(_marker("OpenAreaB"))
 	await _frames(10)
 	var start_y := _player.global_position.y
 	var peak := start_y
@@ -75,7 +80,7 @@ func _measure_jump_height() -> float:
 
 func _measure_turn_time() -> float:
 	# Face -Z (default), then request +X. Returns frames until the visual faces it.
-	_place_player(Vector3(0, 0.05, 20))
+	_place_player(_marker("OpenAreaC"))
 	await _frames(5)
 	var visual: Node3D = _player.get_node("Visual")
 	visual.rotation.y = 0.0
@@ -171,22 +176,26 @@ func _run() -> void:
 	_check(_player.profile == _player.heavy_profile, "toggle_profile switches back to heavy")
 
 	# --- Terrain: ramp, stairs ---
-	# Gentle ramp (x=-18) rises toward +Z; face +Z by yawing the camera 180 degrees.
+	# The gentle ramp rises toward +Z; face +Z by yawing the camera 180 degrees.
 	_rig.look(Vector2(-PI, 0.0))
 	await _frames(5)
-	var ramp_y := await _walk_and_get_peak_height(Vector3(-18, 0.05, 3), 200, true)
+	var ramp_y := await _walk_and_get_peak_height(_marker("RampApproach"), 200, true)
 	_check(ramp_y > 2.0, "player can walk up the gentle ramp (peak height %.2f m)" % ramp_y)
-	# Face -Z again for the stairs at x=-8.
+	# Face -Z again for the stairs.
 	_rig.look(Vector2(PI, 0.0))
 	await _frames(5)
-	var stairs_y := await _walk_and_get_peak_height(Vector3(-8, 0.05, -3), 300, false)
+	var stairs_y := await _walk_and_get_peak_height(_marker("StairsApproach"), 300, false)
 	_check(stairs_y > 2.0, "heavy player walks up the 7 stairs without jumping (peak height %.2f m)" % stairs_y)
-	# A wall must still block: walk into the high box at (11, -8) which is 3 m tall.
-	_place_player(Vector3(11, 0.05, -3))
+	# A wall must still block: walk into the tall box.
+	_place_player(_marker("BlockingBoxApproach"))
 	await _frames(5)
 	Input.action_press("move_forward")
 	await _frames(120)
 	_check(_player.global_position.y < 0.5, "tall box blocks the player (height %.2f m)" % _player.global_position.y)
+	var blocking_box := _main.get_node("Level/BoxLarge") as Node3D
+	_check(_player.global_position.z > blocking_box.global_position.z,
+			"the player is stopped in front of the tall box (z %.2f, box centre z %.2f)"
+			% [_player.global_position.z, blocking_box.global_position.z])
 	_release_all()
 
 	# --- Model facing ---
@@ -195,7 +204,7 @@ func _run() -> void:
 			"FacingMarker sits on the MODEL_FORWARD side of the model")
 
 	# --- Camera ---
-	_place_player(Vector3(0, 0.05, 30))
+	_place_player(_marker("OpenAreaA"))
 	await _frames(120)
 	_check(_rig.get_actual_distance() > _rig.get_desired_distance() - 0.1,
 			"camera at full distance in open space (%.2f m)" % _rig.get_actual_distance())
@@ -229,7 +238,7 @@ func _run() -> void:
 
 	# Camera collision: stand against the south boundary wall with the camera behind us.
 	_rig.look(Vector2(0.0, -1000.0))
-	_place_player(Vector3(0, 0.05, 39.2))
+	_place_player(_marker("SouthWallCameraTest"))
 	await _frames(120)
 	_check(_rig.get_actual_distance() < _rig.get_desired_distance() - 1.0,
 			"camera is pulled in by a wall behind the player (%.2f of %.2f m)"

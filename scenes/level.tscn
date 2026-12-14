@@ -613,3 +613,26 @@ shape = SubResource("BoxShape3D_25")
 mesh = SubResource("BoxMesh_25")
 surface_material_override/0 = SubResource("Mat_1")
 
+
+[node name="TestMarkers" type="Node3D" parent="."]
+
+[node name="RampApproach" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0.05, 3)
+
+[node name="StairsApproach" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 0.05, -3)
+
+[node name="BlockingBoxApproach" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0.05, -3)
+
+[node name="SouthWallCameraTest" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 39.2)
+
+[node name="OpenAreaA" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 30)
+
+[node name="OpenAreaB" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0.05, 30)
+
+[node name="OpenAreaC" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 20)
