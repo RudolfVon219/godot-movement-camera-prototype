@@ -5,8 +5,9 @@ extends Resource
 ## The director keeps a difficulty level between -1 and +1. Level 0 is the baseline: the
 ## director's own exported values, unchanged. Each lever below gives a multiplier at level -1
 ## (easiest) and at level +1 (hardest); in between the multiplier is interpolated linearly
-## through 1.0 at level 0. Only the director's pacing and its enemies are tuned, never the
-## survivor's movement or dodge.
+## through 1.0 at level 0. Only how many enemies come and when is tuned, plus how fast breathing
+## gives health back. Enemy damage and attack windups, and the survivor's movement and dodge,
+## are never touched.
 
 @export_group("Level bounds")
 ## Lowest difficulty level the director may reach (-1 = the full "easy" multipliers).
@@ -14,10 +15,10 @@ extends Resource
 ## Highest difficulty level the director may reach (+1 = the full "hard" multipliers).
 @export_range(0.0, 1.0, 0.05) var max_level: float = 1.0
 ## Fastest the level may rise (harder), in levels per second, so changes are gradual.
-@export_range(0.001, 1.0, 0.001) var max_level_rise_rate: float = 0.015
+@export_range(0.001, 1.0, 0.001) var max_level_rise_rate: float = 0.01
 ## Fastest the level may fall (easier), in levels per second. Faster than rising: relief should
 ## arrive while it still helps, pressure can build slowly.
-@export_range(0.001, 1.0, 0.001) var max_level_fall_rate: float = 0.05
+@export_range(0.001, 1.0, 0.001) var max_level_fall_rate: float = 0.08
 
 @export_group("Performance model")
 ## Damage per second (smoothed) that counts as clearly struggling.
@@ -46,36 +47,29 @@ extends Resource
 ## Skill estimate at which the target level is 0 (baseline difficulty).
 @export_range(0.0, 1.0, 0.01) var neutral_skill: float = 0.85
 
-@export_group("Relief")
-## Health per second the survivor regains at level -1 while no enemy is chasing nearby (scaled by
-## how far below 0 the level is; nothing at level 0 or above). Stands in for health pickups.
-@export_range(0.0, 10.0, 0.1) var relief_heal_per_second: float = 1.5
-
 @export_group("Levers: multiplier at level -1 / level +1")
 ## Time between spawns during build-up and peak (higher = fewer enemies).
 @export var spawn_interval_easy: float = 1.8
-@export var spawn_interval_hard: float = 0.7
+@export var spawn_interval_hard: float = 0.85
 ## Length of a peak.
 @export var peak_duration_easy: float = 0.6
-@export var peak_duration_hard: float = 1.35
+@export var peak_duration_hard: float = 1.15
 ## Minimum relax time between peaks.
 @export var relax_duration_easy: float = 1.6
-@export var relax_duration_hard: float = 0.7
+@export var relax_duration_hard: float = 0.85
 ## Most enemies alive at once.
 @export var max_alive_easy: float = 0.6
-@export var max_alive_hard: float = 1.25
+@export var max_alive_hard: float = 1.125
 ## Enemies a gate sends.
 @export var gate_size_easy: float = 0.5
-@export var gate_size_hard: float = 1.5
+@export var gate_size_hard: float = 1.25
 ## Chance a spawn is a brute.
 @export var brute_chance_easy: float = 0.3
-@export var brute_chance_hard: float = 1.7
-## Damage an enemy's attacks deal. Applies to newly spawned enemies.
-@export var enemy_damage_easy: float = 0.6
-@export var enemy_damage_hard: float = 1.25
-## Enemy attack windup (longer = easier to read and dodge). Applies to newly spawned enemies.
-@export var windup_easy: float = 1.3
-@export var windup_hard: float = 0.85
+@export var brute_chance_hard: float = 1.4
+## Survivor breathing regen (Survivor.breath_rate_scale; the survivor clamps it to its own bounds).
+## Never heals by itself: it only changes how fast holding the breathe action gives health back.
+@export var breath_rate_easy: float = 1.6
+@export var breath_rate_hard: float = 0.75
 
 
 ## Multiplier for a lever at `level` (-1..1), given its easy and hard multipliers.

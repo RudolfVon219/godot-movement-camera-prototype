@@ -10,7 +10,7 @@ if echo "$out" | grep -E '^(SCRIPT ERROR|ERROR):'; then fail=1; fi
 echo "$out" | grep '^RESULT ' | sed 's/^RESULT //' | python3 -c '
 import json,sys
 r=json.load(sys.stdin)
-keys=["reaction_delays","dodge_frames_suppressed","hesitations","caution_triggers","regroup_waits","strays","abandons","heard","glances","glance_spots","callouts","keep_waits"]
+keys=["reaction_delays","dodge_frames_suppressed","hesitations","caution_triggers","regroup_waits","strays","abandons","heard","glances","glance_spots","callouts","keep_waits","breaths"]
 assert r["profile"]=="none" and all(r[k]==0 for k in keys), r
 print("PASS: no --profile: profile=none and no profile activity")' || fail=1
 for p in novice casual competent skilled; do

@@ -65,9 +65,11 @@ func _initialize() -> void:
 	_check(is_equal_approx(DifficultyTuning.scale_at(-5.0, 2.0, 0.5), 2.0) and is_equal_approx(DifficultyTuning.scale_at(5.0, 2.0, 0.5), 0.5),
 			"levels outside -1..1 are clamped")
 	_check(tuning.spawn_interval_easy > 1.0 and tuning.spawn_interval_hard < 1.0 and tuning.max_alive_easy < 1.0
-			and tuning.max_alive_hard > 1.0 and tuning.enemy_damage_easy < 1.0 and tuning.enemy_damage_hard > 1.0
-			and tuning.windup_easy > 1.0 and tuning.windup_hard < 1.0 and tuning.gate_size_easy < 1.0 and tuning.gate_size_hard > 1.0,
+			and tuning.max_alive_hard > 1.0 and tuning.gate_size_easy < 1.0 and tuning.gate_size_hard > 1.0
+			and tuning.peak_duration_easy < 1.0 and tuning.peak_duration_hard > 1.0 and tuning.relax_duration_easy > 1.0
+			and tuning.relax_duration_hard < 1.0 and tuning.breath_rate_easy > 1.0 and tuning.breath_rate_hard < 1.0,
 			"every easy multiplier eases and every hard one hardens")
+	_check(not ("enemy_damage_easy" in tuning) and not ("windup_easy" in tuning), "enemy damage and windup are not difficulty levers")
 	_check(tuning.max_level_fall_rate > tuning.max_level_rise_rate and tuning.max_level_rise_rate <= 0.05,
 			"difficulty eases faster than it hardens, and hardens gradually")
 
@@ -81,12 +83,6 @@ func _initialize() -> void:
 	var hard_alive := director.effective_max_alive()
 	_check(easy_alive >= 1 and easy_alive < director.max_alive and hard_alive > director.max_alive,
 			"max alive eases and hardens (%d / %d / %d)" % [easy_alive, director.max_alive, hard_alive])
-	var enemy := (load("res://scenes/enemy.tscn") as PackedScene).instantiate() as Enemy
-	var base_windup := enemy.windup_time
-	director.difficulty_level = -1.0
-	director.tune_enemy(enemy)
-	_check(enemy.windup_time > base_windup, "an easier level gives new enemies a longer windup")
-	enemy.free()
 	director.adaptive = false
 	_check(director.difficulty_level == 0.0 and director.effective_max_alive() == director.max_alive,
 			"turning adaptation off returns to the baseline")

@@ -7,7 +7,9 @@ extends Player
 ## - an evade/dodge with brief invulnerability frames,
 ## - a stagger or knockdown when hit,
 ## - a downed state at zero health (slow crawl, bleed-out timer, revive()),
-## - footstep noise while sprinting, which enemies can hear.
+## - footstep noise while sprinting, which enemies can hear,
+## - catching your breath: hold the breathe action while standing still-ish and unhurt to slowly
+##   regain health, up to a cap (see the Breathing group).
 
 signal state_changed(new_state: State, old_state: State)
 signal dodged(direction: Vector3)
@@ -15,6 +17,12 @@ signal downed
 signal revived
 ## Emitted when a downed survivor is not revived before bleed_out_time.
 signal bled_out
+## Breathing hooks (for a breathing sound and the HUD). started fires when the breathe action
+## takes hold, recovering once the wind-in is over and health starts coming back, stopped when it
+## ends for any reason (key released, sprint, dodge, hit, downed).
+signal breathing_started
+signal breathing_recovering
+signal breathing_stopped
 
 enum State { FREE, DODGE, STAGGER, KNOCKDOWN, DOWNED }
 
@@ -62,6 +70,20 @@ const GROUP: StringName = &"survivors"
 ## Seconds between sprint footstep noises.
 @export_range(0.05, 5.0, 0.05) var sprint_noise_interval: float = 0.5
 
+@export_group("Breathing")
+## Seconds the breathe action must be held before health starts coming back.
+@export_range(0.0, 3.0, 0.05) var breath_wind_in: float = 0.75
+## Health regained per second once the wind-in is over (before breath_rate_scale).
+@export_range(0.0, 50.0, 0.5) var breath_heal_per_second: float = 4.0
+## Breathing never refills past this fraction of max health. Breathing patches you up; the safe
+## room is still the only full heal, so it keeps its value and a long fight still wears you down.
+@export_range(0.05, 1.0, 0.05) var breath_health_cap: float = 0.8
+## Top speed while breathing (m/s): a near standstill, so breathing is a commitment.
+@export_range(0.0, 3.0, 0.05) var breath_move_speed: float = 0.6
+## Bounds for breath_rate_scale, which the director's adaptive difficulty may set.
+@export_range(0.1, 1.0, 0.05) var breath_rate_scale_min: float = 0.6
+@export_range(1.0, 3.0, 0.05) var breath_rate_scale_max: float = 1.6
+
 @onready var health: Health = $Health
 @onready var hurtbox: Hurtbox = $Hurtbox
 
@@ -74,6 +96,15 @@ var _grace_left: float = 0.0
 var _dodge_cooldown_left: float = 0.0
 var _bleed_out_left: float = 0.0
 var _noise_left: float = 0.0
+## Multiplier on breath_heal_per_second, kept inside breath_rate_scale_min..max.
+var breath_rate_scale: float = 1.0:
+	set(value):
+		breath_rate_scale = clampf(value, breath_rate_scale_min, breath_rate_scale_max)
+## Times breathing took hold, and the total health it gave back.
+var breaths: int = 0
+var breath_healed_total: float = 0.0
+var _breathing: bool = false
+var _breath_time: float = 0.0
 
 
 func _ready() -> void:
@@ -92,6 +123,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	_tick_timers(delta)
+	_update_breathing(delta)
 	super(delta)
 	_emit_footstep_noise(delta)
 
@@ -119,6 +151,16 @@ func can_dodge() -> bool:
 
 func is_downed() -> bool:
 	return state == State.DOWNED
+
+
+## True while the breathe action has taken hold (winding in or recovering).
+func is_breathing() -> bool:
+	return _breathing
+
+
+## True once the wind-in is over and breathing is giving health back (below the cap).
+func is_recovering_breath() -> bool:
+	return _breathing and _breath_time >= breath_wind_in and health.current < health.max_health * breath_health_cap
 
 
 ## True while hits are ignored (dodge i-frames or post-hit grace).
@@ -173,7 +215,14 @@ func _apply_jump() -> void:
 func _apply_horizontal_movement(delta: float) -> void:
 	match state:
 		State.FREE:
-			super(delta)
+			if _breathing:
+				_sprinting = false
+				var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(
+						_input_direction() * breath_move_speed, profile.deceleration * delta)
+				velocity.x = horizontal.x
+				velocity.z = horizontal.z
+			else:
+				super(delta)
 		State.DODGE:
 			_sprinting = false
 			velocity.x = _dodge_direction.x * dodge_speed
@@ -220,6 +269,36 @@ func _tick_timers(delta: float) -> void:
 	_update_invulnerability()
 
 
+func _update_breathing(delta: float) -> void:
+	var want := Input.is_action_pressed("breathe") and not Input.is_action_pressed("sprint") 			and state == State.FREE and is_on_floor() and _grace_left <= 0.0
+	if want and not _breathing:
+		_breathing = true
+		_breath_time = 0.0
+		breaths += 1
+		breathing_started.emit()
+	elif not want and _breathing:
+		_stop_breathing()
+	if not _breathing:
+		return
+	var was_winding := _breath_time < breath_wind_in
+	_breath_time += delta
+	if _breath_time < breath_wind_in:
+		return
+	if was_winding:
+		breathing_recovering.emit()
+	var cap := health.max_health * breath_health_cap
+	if health.current < cap:
+		breath_healed_total += health.heal(minf(breath_heal_per_second * breath_rate_scale * delta, cap - health.current))
+
+
+func _stop_breathing() -> void:
+	if not _breathing:
+		return
+	_breathing = false
+	_breath_time = 0.0
+	breathing_stopped.emit()
+
+
 func _update_invulnerability() -> void:
 	health.invulnerable = _iframes_left > 0.0 or _grace_left > 0.0
 
@@ -246,6 +325,7 @@ func _emit_footstep_noise(delta: float) -> void:
 func _on_hit_received(hit: HitData, applied: float) -> void:
 	if state == State.DOWNED:
 		return
+	_stop_breathing()
 	_iframes_left = 0.0
 	_grace_left = hit_grace_duration
 	velocity.x = hit.direction.x * hit.knockback
@@ -258,6 +338,7 @@ func _on_hit_received(hit: HitData, applied: float) -> void:
 
 
 func _on_died() -> void:
+	_stop_breathing()
 	_iframes_left = 0.0
 	_grace_left = 0.0
 	_bleed_out_left = bleed_out_time

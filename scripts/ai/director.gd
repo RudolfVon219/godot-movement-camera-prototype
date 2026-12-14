@@ -236,7 +236,6 @@ func spawn_enemy() -> Enemy:
 	if brute_scene != null and randf() < clampf(brute_chance * _lever(difficulty_tuning.brute_chance_easy, difficulty_tuning.brute_chance_hard), 0.0, 1.0):
 		scene = brute_scene
 	var enemy := scene.instantiate() as Enemy
-	tune_enemy(enemy)
 	enemy_container.add_child(enemy)
 	enemy.global_position = point.global_position
 	enemy.reset_physics_interpolation()
@@ -295,18 +294,6 @@ func request_gate_enemies(gate: Gate) -> int:
 	scale *= _lever(difficulty_tuning.gate_size_easy, difficulty_tuning.gate_size_hard)
 	var count := maxi(1, roundi(gate.planned_count * scale))
 	return clampi(count, 0, effective_max_alive() - alive_enemy_count())
-
-
-## Applies the current difficulty to a newly created enemy (attack windup and attack damage).
-## Gates call this too. Call it before the enemy enters the tree.
-func tune_enemy(enemy: Enemy) -> void:
-	if difficulty_tuning == null:
-		return
-	enemy.windup_time *= _lever(difficulty_tuning.windup_easy, difficulty_tuning.windup_hard)
-	var damage_scale := _lever(difficulty_tuning.enemy_damage_easy, difficulty_tuning.enemy_damage_hard)
-	for node in enemy.find_children("*", "", true, false):
-		if node is Hitbox:
-			(node as Hitbox).damage *= damage_scale
 
 
 ## Most enemies allowed alive at once at the current difficulty (never below 1).
@@ -379,13 +366,13 @@ func _update_difficulty(delta: float) -> void:
 		_last_goal_distance = d
 	performance.step(delta, survivor.health.current / maxf(1.0, survivor.health.max_health), approach)
 	if not adaptive:
+		survivor.breath_rate_scale = 1.0
 		return
 	var target := performance.target_level()
 	var rate := difficulty_tuning.max_level_rise_rate if target > difficulty_level else difficulty_tuning.max_level_fall_rate
 	difficulty_level = clampf(move_toward(difficulty_level, target, rate * delta),
 			difficulty_tuning.min_level, difficulty_tuning.max_level)
-	if difficulty_level < 0.0 and _chasing == 0 and not survivor.is_downed():
-		survivor.health.heal(difficulty_tuning.relief_heal_per_second * -difficulty_level * delta)
+	survivor.breath_rate_scale = _lever(difficulty_tuning.breath_rate_easy, difficulty_tuning.breath_rate_hard)
 	difficulty_min = minf(difficulty_min, difficulty_level)
 	difficulty_max = maxf(difficulty_max, difficulty_level)
 

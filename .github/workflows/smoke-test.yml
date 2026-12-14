@@ -66,5 +66,15 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' difficulty.log
 
+      - name: Run breathing checks
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/breathing_test.gd 2>&1 | tee breathing.log
+          if grep -E '^(SCRIPT ERROR|ERROR):' breathing.log; then
+            echo "::error::Godot reported script errors during the breathing test"
+            exit 1
+          fi
+          grep -q '^ALL CHECKS PASSED' breathing.log
+
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot

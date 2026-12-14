@@ -146,8 +146,6 @@ func load_enemies() -> bool:
 	for i in mini(wanted, points.size()):
 		var point := points[i]
 		var enemy := enemy_scene.instantiate() as Enemy
-		if director != null:
-			director.tune_enemy(enemy)
 		parent.add_child(enemy)
 		enemy.global_position = point.global_position
 		enemy.global_rotation.y = point.global_rotation.y
