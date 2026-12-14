@@ -24,6 +24,20 @@ const DODGE_REACT_RANGE := 5.0
 const GOAL_MARGIN := 1.75
 ## Metres before the goal within which a skilled bot pushes on instead of regrouping.
 const NEAR_GOAL_DISTANCE := 21.0
+## Breathing (see _bot_breathes). Seconds before the bot rolls again after a calm breath ends...
+const BREATH_RETRY_AFTER_CALM := 6.0
+## ...after a bad-moment breath ends...
+const BREATH_RETRY_AFTER_BAD := 8.0
+## ...and between rolls while hurt and not breathing.
+const BREATH_ROLL_INTERVAL := 4.0
+## A bad-moment breath lasts a random time in this range, in seconds.
+const BAD_BREATH_MIN := 1.5
+const BAD_BREATH_MAX := 3.0
+## No awake enemy within this many metres makes a moment calm.
+const CALM_RADIUS := 10.0
+## The bot stops breathing this fraction of max health below the breath cap, so it never aims at the exact cap.
+const BREATH_CAP_MARGIN := 0.01
+
 ## A dodge side whose dot with the route direction is below this (in absolute value) counts as across the route.
 const DODGE_ACROSS_ROUTE := 0.35
 
@@ -54,6 +68,16 @@ var stalled_time := 0.0
 var hits := 0
 var damage := 0.0
 var dodges := 0
+# Catching breath (profiles only; the bot holds the breathe action like a player would).
+var breathe_threshold := 0.0
+var breathe_chance := 0.0
+var breathe_bad_chance := 0.0
+var breath_mode := 0 # 0 none, 1 calm breath (until calm ends or the cap), 2 bad-moment breath (timed)
+var breath_left := 0.0
+var breath_cd := 0.0
+var bad_breaths := 0
+var difficulty_sum := 0.0
+var difficulty_frames := 0
 var dodges_back := 0 # dodges that lost ground (moved against the route direction)
 var dodge_forward_p := 1.0 # chance a dodge picks the side that keeps ground; profiles draw it lower
 var downed_count := 0
@@ -195,6 +219,9 @@ func _initialize() -> void:
 	survivor = field.get_node("Survivor")
 	rig = field.get_node("CameraRig")
 	director = field.get_node("Director")
+	# --adaptive=on|off: adaptive difficulty (default: the director's own setting, on).
+	if _arg("adaptive", "") != "":
+		director.adaptive = _arg("adaptive", "") == "on"
 	director.phase_changed.connect(_on_phase)
 	director.crescendo_started.connect(func(_o: Vector3) -> void: crescendo_time = t)
 	_run()
@@ -341,6 +368,8 @@ func _run() -> void:
 		_update_awareness()
 		_steer()
 		_auto_dodge()
+		difficulty_sum += director.difficulty_level
+		difficulty_frames += 1
 		if trace and int(t / physics_step + 0.5) % trace_every == 0:
 			_trace()
 		for n in get_nodes_in_group(Enemy.GROUP):
@@ -358,6 +387,19 @@ func _run() -> void:
 		"hits": hits,
 		"damage": damage,
 		"dodges": dodges,
+		"adaptive": director.adaptive,
+		"breaths": survivor.breaths,
+		"breath_hp": survivor.breath_healed_total,
+		"bad_breaths": bad_breaths,
+		"relax_scale": director.relax_time_scale(),
+		"bleed_out_scale": survivor.bleed_out_scale,
+		"breath_rate": survivor.breath_rate(),
+		"breath_cap": survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health),
+		"difficulty_final": director.difficulty_level,
+		"difficulty_mean": difficulty_sum / maxf(1.0, difficulty_frames),
+		"difficulty_min": director.difficulty_min,
+		"difficulty_max": director.difficulty_max,
+		"skill_estimate": director.performance.skill,
 		"dodges_back": dodges_back,
 		"downed": downed_count > 0,
 		"downed_count": downed_count,
@@ -458,6 +500,7 @@ func _plan_path(from: Vector3) -> PackedVector3Array:
 func _steer() -> void:
 	Input.action_release("move_forward")
 	Input.action_release("sprint")
+	Input.action_release("breathe")
 	if scenario == "hold" or survivor.is_downed() or path_i >= path.size() or safe_time >= 0.0:
 		return
 	var flat_speed := Vector2(survivor.velocity.x, survivor.velocity.z).length()
@@ -490,6 +533,9 @@ func _steer() -> void:
 	heading = to.normalized()
 	rig._yaw = Vector3.FORWARD.signed_angle_to(to, Vector3.UP)
 	rig._apply_rotation()
+	if _bot_breathes():
+		Input.action_press("breathe")
+		return
 	if not prof.is_empty() and _profile_holds():
 		return
 	Input.action_press("move_forward")
@@ -581,6 +627,9 @@ func _setup_profile() -> void:
 		if stage >= 2:
 			ally.health.died.connect(_on_ally_down)
 	dodge_forward_p = BotProfiles.draw(bot_rng, prof["dodge_forward_chance"])
+	breathe_threshold = BotProfiles.draw(bot_rng, prof["breathe_threshold"])
+	breathe_chance = BotProfiles.draw(bot_rng, prof["breathe_chance"])
+	breathe_bad_chance = BotProfiles.draw(bot_rng, prof["breathe_bad_chance"])
 	if stage >= 2:
 		survivor.downed.connect(_start_caution)
 		hesitate_p = BotProfiles.draw(bot_rng, prof["hesitate_chance"])
@@ -675,6 +724,53 @@ func _ally_targets(e: Enemy) -> bool:
 func _start_caution() -> void:
 	caution_triggers += 1
 	caution_left = maxf(caution_left, BotProfiles.draw(bot_rng, prof["caution_time"]))
+
+
+## Whether the bot holds the breathe action this frame. Profiles only. When hurt below its
+## threshold it rolls (every few seconds) whether to stop: in a calm moment with breathe_chance,
+## and it then breathes until something comes close or breathing tops out; in a tense moment with
+## breathe_bad_chance, for a short exposed breath.
+func _bot_breathes() -> bool:
+	if prof.is_empty() or survivor.is_downed():
+		breath_mode = 0
+		return false
+	var hp := survivor.health.current / survivor.health.max_health
+	var cap := survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health) - BREATH_CAP_MARGIN
+	var calm := _calm()
+	if breath_mode == 1:
+		if calm and hp < cap:
+			return true
+		breath_mode = 0
+		breath_cd = BREATH_RETRY_AFTER_CALM
+	elif breath_mode == 2:
+		breath_left -= physics_step
+		if breath_left > 0.0 and hp < cap:
+			return true
+		breath_mode = 0
+		breath_cd = BREATH_RETRY_AFTER_BAD
+	breath_cd -= physics_step
+	if breath_cd > 0.0 or hp >= breathe_threshold:
+		return false
+	breath_cd = BREATH_ROLL_INTERVAL
+	if calm:
+		if bot_rng.randf() < breathe_chance:
+			breath_mode = 1
+			return true
+	elif bot_rng.randf() < breathe_bad_chance:
+		breath_mode = 2
+		breath_left = bot_rng.randf_range(BAD_BREATH_MIN, BAD_BREATH_MAX)
+		bad_breaths += 1
+		return true
+	return false
+
+
+## No living, awake enemy within CALM_RADIUS.
+func _calm() -> bool:
+	for n in get_nodes_in_group(Enemy.GROUP):
+		var e := n as Enemy
+		if not e.is_dead() and e.state != Enemy.State.AMBUSH and e.global_position.distance_to(survivor.global_position) < CALM_RADIUS:
+			return false
+	return true
 
 
 func _near_goal() -> bool:

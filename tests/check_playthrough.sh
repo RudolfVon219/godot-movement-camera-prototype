@@ -14,7 +14,7 @@ if echo "$out" | grep -E '^(SCRIPT ERROR|ERROR):'; then fail=1; fi
 echo "$out" | grep '^RESULT ' | sed 's/^RESULT //' | python3 -c '
 import json,sys
 r=json.load(sys.stdin)
-keys=["reaction_delays","dodge_frames_suppressed","hesitations","caution_triggers","regroup_waits","strays","abandons","heard","glances","glance_spots","callouts","keep_waits"]
+keys=["reaction_delays","dodge_frames_suppressed","hesitations","caution_triggers","regroup_waits","strays","abandons","heard","glances","glance_spots","callouts","keep_waits","breaths"]
 assert r["profile"]=="none" and all(r[k]==0 for k in keys), r
 print("PASS: no --profile: profile=none and no profile activity")' || fail=1
 for p in novice casual competent skilled; do
@@ -48,6 +48,12 @@ for args in "" "--profile=novice" "--profile=skilled --scenario=sprint --seed=3 
   b=$(run $args | grep '^RESULT ' || true)
   if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "PASS: repeatable RESULT ($label)"; else echo "FAIL: RESULT differs between two runs with the same flags ($label)"; fail=1; fi
 done
+out=$(run --adaptive=off)
+echo "$out" | grep '^RESULT ' | sed 's/^RESULT //' | python3 -c "
+import json,sys
+r=json.load(sys.stdin)
+assert r['adaptive'] is False and r['difficulty_min']==0 and r['difficulty_max']==0, r
+print('PASS: --adaptive=off keeps the baseline difficulty')" || fail=1
 # Parallel repeat probe. Two runs in a row can miss a race that depends on CPU load (for example the baked navmesh
 # reaching the navigation map one physics frame late), so run the same configuration PROBE_RUNS times, PROBE_JOBS at a
 # time, and require one distinct RESULT. RESULT includes nav_iterations, the map iteration id on each of the first

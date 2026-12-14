@@ -4,7 +4,7 @@ extends SceneTree
 
 const BotProfiles := preload("res://tests/bot_profiles.gd")
 const RANGE_KEYS: Array[String] = ["reaction", "hesitate_chance", "hesitate_time", "caution_time", "revive_near",
-		"revive_busy", "stray_chance", "stray_dist", "regroup_time", "hear_radius", "hear_chance", "hear_delay", "glance_rate", "callout_chance", "callout_delay", "ally_spacing", "keep_close", "dodge_forward_chance"]
+		"revive_busy", "stray_chance", "stray_dist", "regroup_time", "hear_radius", "hear_chance", "hear_delay", "glance_rate", "callout_chance", "callout_delay", "ally_spacing", "keep_close", "dodge_forward_chance", "breathe_threshold", "breathe_chance", "breathe_bad_chance"]
 
 var _failures := 0
 
@@ -50,8 +50,14 @@ func _run() -> void:
 		_check(float(hi["dodge_forward_chance"][0]) > float(lo["dodge_forward_chance"][0])
 				and float(hi["dodge_forward_chance"][1]) > float(lo["dodge_forward_chance"][1]),
 				"%s picks the dodge side that keeps ground more often than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
+		_check(float(hi["breathe_chance"][0]) > float(lo["breathe_chance"][0]) and float(hi["breathe_chance"][1]) > float(lo["breathe_chance"][1]),
+				"%s stops to breathe in calm moments more reliably than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
+		_check(float(hi["breathe_bad_chance"][1]) < float(lo["breathe_bad_chance"][1]),
+				"%s breathes at bad moments less often than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
 		_check(float(hi["callout_delay"][1]) < float(lo["callout_delay"][1]),
 				"%s team calls out faster than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
+	_check(float(BotProfiles.lookup("skilled")["breathe_chance"][1]) <= 1.0 and float(BotProfiles.lookup("novice")["breathe_chance"][1]) < 0.5,
+			"breathing chances are probabilities, and novices often do not stop to breathe")
 	_check(float(BotProfiles.lookup("skilled")["dodge_forward_chance"][1]) <= 1.0 and float(BotProfiles.lookup("novice")["dodge_forward_chance"][1]) < 0.9,
 			"dodge side choice is a probability, and novices do not pick well every time")
 	_check(float(BotProfiles.lookup("skilled")["hear_chance"][1]) <= 1.0 and float(BotProfiles.lookup("skilled")["callout_chance"][1]) <= 1.0,
