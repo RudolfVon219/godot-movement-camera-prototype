@@ -42,37 +42,31 @@ agent_max_slope = 40.0
 [sub_resource type="ShaderMaterial" id="Mat_floor"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.4, 0.43, 0.47, 1)
-shader_parameter/line_color = Color(0.18, 0.1935, 0.2115, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_wall"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.32, 0.35, 0.42, 1)
-shader_parameter/line_color = Color(0.16, 0.175, 0.21, 1)
+shader_parameter/line_darken = 0.5
 
 [sub_resource type="ShaderMaterial" id="Mat_cover"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.85, 0.55, 0.3, 1)
-shader_parameter/line_color = Color(0.3825, 0.2475, 0.135, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_branch"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.35, 0.65, 0.45, 1)
-shader_parameter/line_color = Color(0.1575, 0.2925, 0.2025, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_safe"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.55, 0.75, 0.55, 1)
-shader_parameter/line_color = Color(0.2475, 0.3375, 0.2475, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_alarm"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.8, 0.25, 0.25, 1)
-shader_parameter/line_color = Color(0.36, 0.1125, 0.1125, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_gate"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.8, 0.72, 0.3, 1)
-shader_parameter/line_color = Color(0.36, 0.324, 0.135, 1)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_0"]
 size = Vector3(18, 1, 147)

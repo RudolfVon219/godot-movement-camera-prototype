@@ -98,3 +98,11 @@ jobs:
 
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot
+
+      - name: Grid line colour is derived
+        run: |
+          set -euo pipefail
+          if grep -rn 'shader_parameter/line_color' scenes; then
+            echo "::error::line colour is derived: set line_darken instead"
+            exit 1
+          fi
