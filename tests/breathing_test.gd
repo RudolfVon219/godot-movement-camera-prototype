@@ -144,6 +144,26 @@ func _run() -> void:
 			and absf(survivor.breath_rate() - 3.0) < 0.01 and absf(survivor.breath_cap_hp() - 0.7 * hp.max_health) < 0.01,
 			"with adaptation off, breathing is the baseline 3 HP/s up to 70%%")
 
+	# --- Bleed-out time follows the level ---
+	director.adaptive = true
+	director.difficulty_level = -1.0
+	director._update_difficulty(0.0)
+	_check(is_equal_approx(survivor.bleed_out_scale, 1.5), "struggling players get 1.5x bleed-out time")
+	director.difficulty_level = 0.0
+	director._update_difficulty(0.0)
+	_check(is_equal_approx(survivor.bleed_out_scale, 1.0), "the baseline bleed-out time is unchanged")
+	director.difficulty_level = 1.0
+	director._update_difficulty(0.0)
+	_check(survivor.bleed_out_scale < 1.0 and survivor.bleed_out_scale >= 0.8, "cruising players get modestly less")
+	director.difficulty_level = -1.0
+	director._update_difficulty(0.0)
+	survivor.health.apply_damage(9999.0)
+	await _frames(2)
+	_check(survivor.is_downed() and absf(survivor.get_bleed_out_left() - survivor.bleed_out_time * 1.5) < 0.2,
+			"going down at level -1 starts a 1.5x bleed-out timer (%.1f s)" % survivor.get_bleed_out_left())
+	survivor.revive()
+	await _frames(2)
+
 	# --- The director never heals ---
 	director.adaptive = true
 	director.difficulty_level = -1.0

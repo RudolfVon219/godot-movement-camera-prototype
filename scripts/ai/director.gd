@@ -190,7 +190,7 @@ func add_stress(amount: float) -> void:
 func trigger_crescendo(origin: Vector3) -> void:
 	if not active or phase == Phase.SAFE:
 		return
-	_current_peak_duration = crescendo_peak_duration
+	_current_peak_duration = crescendo_peak_duration * _lever(difficulty_tuning.crescendo_peak_easy, difficulty_tuning.crescendo_peak_hard)
 	_set_phase(Phase.PEAK)
 	stress = maxf(stress, peak_threshold)
 	crescendo_started.emit(origin)
@@ -303,6 +303,11 @@ func effective_max_alive() -> int:
 	return maxi(1, roundi(max_alive * _lever(difficulty_tuning.max_alive_easy, difficulty_tuning.max_alive_hard)))
 
 
+## Multiplier on the minimum RELAX length at the current difficulty level.
+func relax_time_scale() -> float:
+	return _lever(difficulty_tuning.relax_duration_easy, difficulty_tuning.relax_duration_hard)
+
+
 ## Multiplier for a lever at the current difficulty level (1.0 at level 0 or when adaptation is off).
 func _lever(easy: float, hard: float) -> float:
 	return DifficultyTuning.scale_at(difficulty_level, easy, hard)
@@ -368,6 +373,7 @@ func _update_difficulty(delta: float) -> void:
 	if not adaptive:
 		survivor.breath_rate_scale = 1.0
 		survivor.breath_cap_scale = 1.0
+		survivor.bleed_out_scale = 1.0
 		return
 	var target := performance.target_level()
 	var rate := difficulty_tuning.max_level_rise_rate if target > difficulty_level else difficulty_tuning.max_level_fall_rate
@@ -375,6 +381,7 @@ func _update_difficulty(delta: float) -> void:
 			difficulty_tuning.min_level, difficulty_tuning.max_level)
 	survivor.breath_rate_scale = _lever(difficulty_tuning.breath_rate_easy, difficulty_tuning.breath_rate_hard)
 	survivor.breath_cap_scale = _lever(difficulty_tuning.breath_cap_easy, difficulty_tuning.breath_cap_hard)
+	survivor.bleed_out_scale = _lever(difficulty_tuning.bleed_out_easy, difficulty_tuning.bleed_out_hard)
 	difficulty_min = minf(difficulty_min, difficulty_level)
 	difficulty_max = maxf(difficulty_max, difficulty_level)
 
@@ -389,8 +396,7 @@ func _update_phase() -> void:
 			if _phase_time >= _current_peak_duration:
 				_set_phase(Phase.RELAX)
 		Phase.RELAX:
-			if _phase_time >= relax_duration * _lever(difficulty_tuning.relax_duration_easy, difficulty_tuning.relax_duration_hard) \
-					and stress <= relax_exit_stress:
+			if _phase_time >= relax_duration * relax_time_scale() and stress <= relax_exit_stress:
 				_set_phase(Phase.BUILD_UP)
 		Phase.SAFE:
 			pass

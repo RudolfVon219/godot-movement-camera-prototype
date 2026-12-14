@@ -52,11 +52,19 @@ extends Resource
 @export var spawn_interval_easy: float = 1.8
 @export var spawn_interval_hard: float = 0.85
 ## Length of a peak.
-@export var peak_duration_easy: float = 0.6
+@export var peak_duration_easy: float = 0.5
 @export var peak_duration_hard: float = 1.15
 ## Minimum relax time between peaks.
-@export var relax_duration_easy: float = 1.6
+@export var relax_duration_easy: float = 2.0
 @export var relax_duration_hard: float = 0.85
+## Length of the forced peak after a crescendo alarm. Struggling players get a shorter one; the
+## alarm itself and its wave of hunters are unchanged.
+@export var crescendo_peak_easy: float = 0.7
+@export var crescendo_peak_hard: float = 1.1
+## How long a downed survivor has before bleeding out (time for an ally to revive them).
+## Struggling players get up to 1.5x; cruising players slightly less.
+@export var bleed_out_easy: float = 1.5
+@export var bleed_out_hard: float = 0.9
 ## Most enemies alive at once.
 @export var max_alive_easy: float = 0.6
 @export var max_alive_hard: float = 1.125

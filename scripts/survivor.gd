@@ -107,6 +107,8 @@ var _noise_left: float = 0.0
 var breath_rate_scale: float = 1.0:
 	set(value):
 		breath_rate_scale = clampf(value, breath_scale_min, breath_scale_max)
+## Multiplier on bleed_out_time, set by the director (read when the survivor goes down).
+var bleed_out_scale: float = 1.0
 var breath_cap_scale: float = 1.0:
 	set(value):
 		breath_cap_scale = clampf(value, breath_scale_min, breath_scale_max)
@@ -363,7 +365,7 @@ func _on_died() -> void:
 	_stop_breathing()
 	_iframes_left = 0.0
 	_grace_left = 0.0
-	_bleed_out_left = bleed_out_time
+	_bleed_out_left = bleed_out_time * bleed_out_scale
 	_set_state(State.DOWNED)
 	_update_invulnerability()
 	downed.emit()

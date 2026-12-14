@@ -357,6 +357,8 @@ func _run() -> void:
 		"breaths": survivor.breaths,
 		"breath_hp": survivor.breath_healed_total,
 		"bad_breaths": bad_breaths,
+		"relax_scale": director.relax_time_scale(),
+		"bleed_out_scale": survivor.bleed_out_scale,
 		"breath_rate": survivor.breath_rate(),
 		"breath_cap": survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health),
 		"difficulty_final": director.difficulty_level,

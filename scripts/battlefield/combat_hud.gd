@@ -41,6 +41,7 @@ func build_status_text() -> String:
 		lines.append("Stress: %.0f / 100" % director.stress)
 		lines.append("Difficulty: %+.2f%s (skill est. %.2f)" % [director.difficulty_level,
 				"" if director.adaptive else " [fixed]", director.performance.skill if director.performance != null else 0.0])
+		lines.append("Time: relax x%.2f, bleed-out x%.2f" % [director.relax_time_scale(), survivor.bleed_out_scale if survivor != null else 1.0])
 		lines.append("Enemies alive: %d" % director.alive_enemy_count())
 	var gate_lines := _gate_lines()
 	if not gate_lines.is_empty():

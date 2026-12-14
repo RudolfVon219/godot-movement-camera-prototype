@@ -86,6 +86,30 @@ func _initialize() -> void:
 		max_cap = maxf(max_cap, c)
 	_check(mono, "the breathing rate and cap never rise as the level rises")
 	_check(max_rate <= 4.001 and max_cap <= 0.8001, "breathing never exceeds 4 HP/s or 80%% (max %.2f HP/s, %.1f%%)" % [max_rate, max_cap * 100.0])
+	# --- Time windows: struggling players get more time, cruising slightly less, baseline unchanged ---
+	_check(tuning.relax_duration_easy > 1.0 and tuning.relax_duration_hard < 1.0 and tuning.relax_duration_hard >= 0.8
+			and tuning.peak_duration_easy < 1.0 and tuning.crescendo_peak_easy < 1.0 and tuning.crescendo_peak_hard >= 1.0
+			and tuning.crescendo_peak_hard <= 1.25 and tuning.bleed_out_easy > 1.0 and tuning.bleed_out_easy <= 1.5
+			and tuning.bleed_out_hard < 1.0 and tuning.bleed_out_hard >= 0.8,
+			"time levers: more relax and bleed-out time and shorter peaks when struggling, modestly less when cruising")
+	var time_mono := true
+	var prev_relax := INF
+	var prev_bleed := INF
+	var prev_cres := -INF
+	for i in 21:
+		var lv := -1.0 + i * 0.1
+		var relax := DifficultyTuning.scale_at(lv, tuning.relax_duration_easy, tuning.relax_duration_hard)
+		var bleed := DifficultyTuning.scale_at(lv, tuning.bleed_out_easy, tuning.bleed_out_hard)
+		var cres := DifficultyTuning.scale_at(lv, tuning.crescendo_peak_easy, tuning.crescendo_peak_hard)
+		time_mono = time_mono and relax <= prev_relax + 0.0001 and bleed <= prev_bleed + 0.0001 and cres >= prev_cres - 0.0001
+		prev_relax = relax
+		prev_bleed = bleed
+		prev_cres = cres
+	_check(time_mono, "relax and bleed-out time fall, and the crescendo peak grows, as the level rises")
+	_check(is_equal_approx(DifficultyTuning.scale_at(0.0, tuning.bleed_out_easy, tuning.bleed_out_hard), 1.0)
+			and is_equal_approx(DifficultyTuning.scale_at(0.0, tuning.relax_duration_easy, tuning.relax_duration_hard), 1.0)
+			and is_equal_approx(DifficultyTuning.scale_at(0.0, tuning.crescendo_peak_easy, tuning.crescendo_peak_hard), 1.0),
+			"at level 0 the time levers are x1 (baseline unchanged)")
 	_check(not ("enemy_damage_easy" in tuning) and not ("windup_easy" in tuning), "enemy damage and windup are not difficulty levers")
 	_check(tuning.max_level_fall_rate > tuning.max_level_rise_rate and tuning.max_level_rise_rate <= 0.05,
 			"difficulty eases faster than it hardens, and hardens gradually")
@@ -100,6 +124,15 @@ func _initialize() -> void:
 	var hard_alive := director.effective_max_alive()
 	_check(easy_alive >= 1 and easy_alive < director.max_alive and hard_alive > director.max_alive,
 			"max alive eases and hardens (%d / %d / %d)" % [easy_alive, director.max_alive, hard_alive])
+	var survivor_node := Survivor.new()
+	director.survivor = survivor_node
+	director.adaptive = true
+	director.difficulty_level = -1.0
+	_check(is_equal_approx(director.relax_time_scale(), tuning.relax_duration_easy), "the director's relax time follows the level (x%.2f at -1)" % director.relax_time_scale())
+	director.difficulty_level = 1.0
+	_check(director.relax_time_scale() < 1.0, "...and is shorter when cruising")
+	director.survivor = null
+	survivor_node.free()
 	director.adaptive = false
 	_check(director.difficulty_level == 0.0 and director.effective_max_alive() == director.max_alive,
 			"turning adaptation off returns to the baseline")
