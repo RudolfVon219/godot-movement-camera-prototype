@@ -79,7 +79,7 @@ func _run() -> void:
 	await _frames(2)
 
 	# --- Cap ---
-	var cap := hp.max_health * survivor.breath_health_cap
+	var cap := survivor.breath_cap_hp()
 	hp.current = cap - 1.0
 	Input.action_press("breathe")
 	await _frames(int(survivor.breath_wind_in / step) + 240)
@@ -87,23 +87,62 @@ func _run() -> void:
 	Input.action_release("breathe")
 	await _frames(2)
 
-	# --- Director scaling ---
+	# --- Director scaling: rate and cap follow the difficulty level ---
 	survivor.breath_rate_scale = 100.0
-	_check(survivor.breath_rate_scale == survivor.breath_rate_scale_max, "the breath rate scale is clamped at its maximum")
+	survivor.breath_cap_scale = 100.0
+	_check(survivor.breath_rate_scale == survivor.breath_scale_max and survivor.breath_cap_scale == survivor.breath_scale_max,
+			"the breath rate and cap scales are clamped at their maximum")
 	survivor.breath_rate_scale = 0.0
-	_check(survivor.breath_rate_scale == survivor.breath_rate_scale_min, "the breath rate scale is clamped at its minimum")
+	survivor.breath_cap_scale = 0.0
+	_check(survivor.breath_rate_scale == survivor.breath_scale_min and survivor.breath_cap_scale == survivor.breath_scale_min,
+			"the breath rate and cap scales are clamped at their minimum")
 	director.adaptive = true
+	var rates: Array[float] = []
+	var caps: Array[float] = []
+	for level: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+		director.difficulty_level = level
+		director._update_difficulty(0.0)
+		rates.append(survivor.breath_rate())
+		caps.append(survivor.breath_cap_hp() / hp.max_health)
+	print("      rate by level: ", rates, "  cap by level: ", caps)
+	var mono := true
+	for i in rates.size() - 1:
+		mono = mono and rates[i] > rates[i + 1] and caps[i] > caps[i + 1]
+	_check(mono, "breathing rate and cap fall as the difficulty level rises (worse play breathes better)")
+	_check(absf(rates[0] - 4.0) < 0.01 and absf(caps[0] - 0.8) < 0.005, "struggling (level -1): 4 HP/s up to 80%%")
+	_check(absf(rates[2] - 3.0) < 0.01 and absf(caps[2] - 0.7) < 0.005, "baseline (level 0): 3 HP/s up to 70%%")
+	_check(rates[4] >= 2.0 and rates[4] <= 2.5 and caps[4] >= 0.55 and caps[4] <= 0.6, "cruising (level +1): 2-2.5 HP/s up to 55-60%%")
+	var bounded := true
+	for level: float in [-3.0, -1.0, 0.3, 1.0, 3.0]:
+		director.difficulty_level = clampf(level, -1.0, 1.0)
+		director._update_difficulty(0.0)
+		bounded = bounded and survivor.breath_rate() <= 4.0 + 0.001 and survivor.breath_cap_hp() <= 0.8 * hp.max_health + 0.001
+	survivor.breath_rate_scale = survivor.breath_scale_max
+	survivor.breath_cap_scale = survivor.breath_scale_max
+	bounded = bounded and survivor.breath_rate() <= 4.0 + 0.001 and survivor.breath_cap_hp() <= 0.8 * hp.max_health + 0.001
+	_check(bounded, "breathing never goes above 4 HP/s or 80%% of max health")
 	director.difficulty_level = -1.0
 	director._update_difficulty(0.0)
-	var easy := survivor.breath_rate_scale
+	hp.current = 70.0
+	Input.action_press("breathe")
+	await _frames(int(survivor.breath_wind_in / step) + 300)
+	_check(absf(hp.current - 0.8 * hp.max_health) < 0.05, "struggling players breathe up to 80%% (%.2f)" % hp.current)
+	Input.action_release("breathe")
+	await _frames(2)
 	director.difficulty_level = 1.0
 	director._update_difficulty(0.0)
-	var hard := survivor.breath_rate_scale
-	_check(easy > 1.0 and hard < 1.0 and easy <= survivor.breath_rate_scale_max and hard >= survivor.breath_rate_scale_min,
-			"the director breathes faster when easing and slower when hardening, within bounds (%.2f / %.2f)" % [easy, hard])
+	hp.current = 40.0
+	Input.action_press("breathe")
+	await _frames(int(survivor.breath_wind_in / step) + 900)
+	_check(absf(hp.current - survivor.breath_cap_hp()) < 0.05 and hp.current < 0.61 * hp.max_health,
+			"cruising players breathe only up to their lower cap (%.2f)" % hp.current)
+	Input.action_release("breathe")
+	await _frames(2)
 	director.adaptive = false
 	director._update_difficulty(0.0)
-	_check(survivor.breath_rate_scale == 1.0, "with adaptation off the breath rate is the baseline")
+	_check(survivor.breath_rate_scale == 1.0 and survivor.breath_cap_scale == 1.0
+			and absf(survivor.breath_rate() - 3.0) < 0.01 and absf(survivor.breath_cap_hp() - 0.7 * hp.max_health) < 0.01,
+			"with adaptation off, breathing is the baseline 3 HP/s up to 70%%")
 
 	# --- The director never heals ---
 	director.adaptive = true

@@ -67,8 +67,25 @@ func _initialize() -> void:
 	_check(tuning.spawn_interval_easy > 1.0 and tuning.spawn_interval_hard < 1.0 and tuning.max_alive_easy < 1.0
 			and tuning.max_alive_hard > 1.0 and tuning.gate_size_easy < 1.0 and tuning.gate_size_hard > 1.0
 			and tuning.peak_duration_easy < 1.0 and tuning.peak_duration_hard > 1.0 and tuning.relax_duration_easy > 1.0
-			and tuning.relax_duration_hard < 1.0 and tuning.breath_rate_easy > 1.0 and tuning.breath_rate_hard < 1.0,
-			"every easy multiplier eases and every hard one hardens")
+			and tuning.relax_duration_hard < 1.0 and tuning.breath_rate_easy > 1.0 and tuning.breath_rate_hard < 1.0
+			and tuning.breath_cap_easy > 1.0 and tuning.breath_cap_hard < 1.0,
+			"every easy multiplier eases and every hard one hardens (breathing included)")
+	var mono := true
+	var prev_rate := INF
+	var prev_cap := INF
+	var max_rate := 0.0
+	var max_cap := 0.0
+	for i in 21:
+		var level := -1.0 + i * 0.1
+		var r := 3.0 * DifficultyTuning.scale_at(level, tuning.breath_rate_easy, tuning.breath_rate_hard)
+		var c := 0.7 * DifficultyTuning.scale_at(level, tuning.breath_cap_easy, tuning.breath_cap_hard)
+		mono = mono and r <= prev_rate + 0.0001 and c <= prev_cap + 0.0001
+		prev_rate = r
+		prev_cap = c
+		max_rate = maxf(max_rate, r)
+		max_cap = maxf(max_cap, c)
+	_check(mono, "the breathing rate and cap never rise as the level rises")
+	_check(max_rate <= 4.001 and max_cap <= 0.8001, "breathing never exceeds 4 HP/s or 80%% (max %.2f HP/s, %.1f%%)" % [max_rate, max_cap * 100.0])
 	_check(not ("enemy_damage_easy" in tuning) and not ("windup_easy" in tuning), "enemy damage and windup are not difficulty levers")
 	_check(tuning.max_level_fall_rate > tuning.max_level_rise_rate and tuning.max_level_rise_rate <= 0.05,
 			"difficulty eases faster than it hardens, and hardens gradually")

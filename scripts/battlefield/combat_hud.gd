@@ -31,8 +31,8 @@ func build_status_text() -> String:
 		elif survivor.is_invulnerable():
 			state += " (invulnerable)"
 		lines.append("State: %s" % state)
-		if survivor.is_breathing():
-			lines.append("Breath: %s" % ("recovering" if survivor.is_recovering_breath() else "catching breath..."))
+		lines.append("Breath: %s%.1f HP/s, up to %.0f%%" % [("recovering, " if survivor.is_recovering_breath() else "catching breath..., ") if survivor.is_breathing() else "",
+				survivor.breath_rate(), 100.0 * survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health)])
 		var cooldown := survivor.get_dodge_cooldown_left()
 		lines.append("Dodge: %s" % ("ready" if cooldown <= 0.0 else "%.1f s" % cooldown))
 	if director != null:

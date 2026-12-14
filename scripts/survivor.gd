@@ -73,16 +73,22 @@ const GROUP: StringName = &"survivors"
 @export_group("Breathing")
 ## Seconds the breathe action must be held before health starts coming back.
 @export_range(0.0, 3.0, 0.05) var breath_wind_in: float = 0.75
-## Health regained per second once the wind-in is over (before breath_rate_scale).
-@export_range(0.0, 50.0, 0.5) var breath_heal_per_second: float = 4.0
-## Breathing never refills past this fraction of max health. Breathing patches you up; the safe
-## room is still the only full heal, so it keeps its value and a long fight still wears you down.
-@export_range(0.05, 1.0, 0.05) var breath_health_cap: float = 0.8
+## Health regained per second once the wind-in is over, at baseline (difficulty level 0),
+## before the director scales it by performance.
+@export_range(0.0, 50.0, 0.5) var breath_heal_per_second: float = 3.0
+## Fraction of max health that breathing can refill to, at baseline (difficulty level 0), before
+## the director scales it by performance. Breathing patches you up; the safe room is still the
+## only full heal, so it keeps its value and a long fight still wears you down.
+@export_range(0.05, 1.0, 0.05) var breath_health_cap: float = 0.7
 ## Top speed while breathing (m/s): a near standstill, so breathing is a commitment.
 @export_range(0.0, 3.0, 0.05) var breath_move_speed: float = 0.6
-## Bounds for breath_rate_scale, which the director's adaptive difficulty may set.
-@export_range(0.1, 1.0, 0.05) var breath_rate_scale_min: float = 0.6
-@export_range(1.0, 3.0, 0.05) var breath_rate_scale_max: float = 1.6
+## Hard ceilings: whatever the director sets, breathing never goes faster than this (HP/s) or
+## refills past this fraction of max health (the values struggling players got before).
+@export_range(0.0, 50.0, 0.5) var breath_heal_max: float = 4.0
+@export_range(0.05, 1.0, 0.05) var breath_cap_max: float = 0.8
+## Bounds for the director's scales on the breathing rate and cap.
+@export_range(0.1, 1.0, 0.05) var breath_scale_min: float = 0.5
+@export_range(1.0, 2.0, 0.05) var breath_scale_max: float = 1.34
 
 @onready var health: Health = $Health
 @onready var hurtbox: Hurtbox = $Hurtbox
@@ -96,10 +102,14 @@ var _grace_left: float = 0.0
 var _dodge_cooldown_left: float = 0.0
 var _bleed_out_left: float = 0.0
 var _noise_left: float = 0.0
-## Multiplier on breath_heal_per_second, kept inside breath_rate_scale_min..max.
+## Multipliers on breath_heal_per_second and breath_health_cap, set by the director from its
+## difficulty level and kept inside breath_scale_min..max.
 var breath_rate_scale: float = 1.0:
 	set(value):
-		breath_rate_scale = clampf(value, breath_rate_scale_min, breath_rate_scale_max)
+		breath_rate_scale = clampf(value, breath_scale_min, breath_scale_max)
+var breath_cap_scale: float = 1.0:
+	set(value):
+		breath_cap_scale = clampf(value, breath_scale_min, breath_scale_max)
 ## Times breathing took hold, and the total health it gave back.
 var breaths: int = 0
 var breath_healed_total: float = 0.0
@@ -160,7 +170,19 @@ func is_breathing() -> bool:
 
 ## True once the wind-in is over and breathing is giving health back (below the cap).
 func is_recovering_breath() -> bool:
-	return _breathing and _breath_time >= breath_wind_in and health.current < health.max_health * breath_health_cap
+	return _breathing and _breath_time >= breath_wind_in and health.current < breath_cap_hp()
+
+
+## Health per second that breathing gives back right now (baseline x the director's scale, at most
+## breath_heal_max).
+func breath_rate() -> float:
+	return minf(breath_heal_per_second * breath_rate_scale, breath_heal_max)
+
+
+## Health (hit points) that breathing can refill to right now (baseline cap x the director's
+## scale, at most breath_cap_max of max health).
+func breath_cap_hp() -> float:
+	return health.max_health * minf(breath_health_cap * breath_cap_scale, breath_cap_max)
 
 
 ## True while hits are ignored (dodge i-frames or post-hit grace).
@@ -286,9 +308,9 @@ func _update_breathing(delta: float) -> void:
 		return
 	if was_winding:
 		breathing_recovering.emit()
-	var cap := health.max_health * breath_health_cap
+	var cap := breath_cap_hp()
 	if health.current < cap:
-		breath_healed_total += health.heal(minf(breath_heal_per_second * breath_rate_scale * delta, cap - health.current))
+		breath_healed_total += health.heal(minf(breath_rate() * delta, cap - health.current))
 
 
 func _stop_breathing() -> void:

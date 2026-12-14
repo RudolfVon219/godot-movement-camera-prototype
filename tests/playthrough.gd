@@ -357,6 +357,8 @@ func _run() -> void:
 		"breaths": survivor.breaths,
 		"breath_hp": survivor.breath_healed_total,
 		"bad_breaths": bad_breaths,
+		"breath_rate": survivor.breath_rate(),
+		"breath_cap": survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health),
 		"difficulty_final": director.difficulty_level,
 		"difficulty_mean": difficulty_sum / maxf(1.0, difficulty_frames),
 		"difficulty_min": director.difficulty_min,
@@ -684,7 +686,7 @@ func _bot_breathes() -> bool:
 		breath_mode = 0
 		return false
 	var hp := survivor.health.current / survivor.health.max_health
-	var cap := survivor.breath_health_cap - 0.01
+	var cap := survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health) - 0.01
 	var calm := _calm()
 	if breath_mode == 1:
 		if calm and hp < cap:

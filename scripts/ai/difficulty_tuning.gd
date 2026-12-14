@@ -66,10 +66,17 @@ extends Resource
 ## Chance a spawn is a brute.
 @export var brute_chance_easy: float = 0.3
 @export var brute_chance_hard: float = 1.4
-## Survivor breathing regen (Survivor.breath_rate_scale; the survivor clamps it to its own bounds).
-## Never heals by itself: it only changes how fast holding the breathe action gives health back.
-@export var breath_rate_easy: float = 1.6
+## Scales on the survivor's baseline breathing rate and cap (Survivor.breath_heal_per_second,
+## Survivor.breath_health_cap), by difficulty level:
+##   level -1 (struggling): rate x1.33 = 4 HP/s, cap x1.143 = 80% of max health
+##   level  0 (baseline):   3 HP/s, 70%
+##   level +1 (cruising):   rate x0.75 = 2.25 HP/s, cap x0.82 = about 57%
+## The survivor clamps the results to 4 HP/s and 80%. Never heals by itself: it only changes how
+## much holding the breathe action gives back.
+@export var breath_rate_easy: float = 1.3333
 @export var breath_rate_hard: float = 0.75
+@export var breath_cap_easy: float = 1.1429
+@export var breath_cap_hard: float = 0.8214
 
 
 ## Multiplier for a lever at `level` (-1..1), given its easy and hard multipliers.

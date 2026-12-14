@@ -367,12 +367,14 @@ func _update_difficulty(delta: float) -> void:
 	performance.step(delta, survivor.health.current / maxf(1.0, survivor.health.max_health), approach)
 	if not adaptive:
 		survivor.breath_rate_scale = 1.0
+		survivor.breath_cap_scale = 1.0
 		return
 	var target := performance.target_level()
 	var rate := difficulty_tuning.max_level_rise_rate if target > difficulty_level else difficulty_tuning.max_level_fall_rate
 	difficulty_level = clampf(move_toward(difficulty_level, target, rate * delta),
 			difficulty_tuning.min_level, difficulty_tuning.max_level)
 	survivor.breath_rate_scale = _lever(difficulty_tuning.breath_rate_easy, difficulty_tuning.breath_rate_hard)
+	survivor.breath_cap_scale = _lever(difficulty_tuning.breath_cap_easy, difficulty_tuning.breath_cap_hard)
 	difficulty_min = minf(difficulty_min, difficulty_level)
 	difficulty_max = maxf(difficulty_max, difficulty_level)
 
