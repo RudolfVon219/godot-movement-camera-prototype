@@ -79,6 +79,7 @@ var min_spawn_dist := 999.0
 var heading := Vector3.FORWARD
 var first_hit_time := -1.0
 var gates_live := 0
+var nav_iterations := ""
 var gates_loaded := 0
 var gates_fired := 0
 var gate_enemies := 0
@@ -134,11 +135,13 @@ var keep_waits := 0
 var keep_wait_time := 0.0
 
 
+## The last --name=value wins, so a caller can put defaults first and override them after.
 func _arg(name: String, default: String) -> String:
+	var found := default
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--%s=" % name):
-			return a.substr(name.length() + 3)
-	return default
+			found = a.substr(name.length() + 3)
+	return found
 
 
 func _initialize() -> void:
@@ -170,6 +173,11 @@ func _initialize() -> void:
 		bot_rng.seed = int(_arg("botseed", str(hash([seed_value, profile_name]))))
 	field = (load("res://scenes/battlefield.tscn") as PackedScene).instantiate()
 	root.add_child(field)
+	# Repeatable runs: sync the navigation map and region on the main thread, so the baked navmesh
+	# is on the map on the same physics frame for a given seed.
+	NavigationServer3D.map_set_use_async_iterations(root.get_world_3d().navigation_map, false)
+	var region := (field as Battlefield).navigation_region
+	NavigationServer3D.region_set_use_async_iterations(region.get_rid(), false)
 	# --set=NodePath:property=value  (tuning sweeps; value parsed with str_to_var)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--set="):
@@ -295,10 +303,23 @@ func _hook_enemy_damage() -> void:
 
 
 func _run() -> void:
-	for i in 10: await physics_frame
+	# Record the navigation map's iteration id on each of the first physics frames. With every async
+	# navigation setting off the timeline is the same on every run; it is part of RESULT so a repeat
+	# check (serial or parallel) notices a baked navmesh that reaches the map on a different frame.
+	var nav_map := root.get_world_3d().navigation_map
+	var nav_ids: PackedStringArray = []
+	for i in 10:
+		await physics_frame
+		nav_ids.append(str(NavigationServer3D.map_get_iteration_id(nav_map)))
+	nav_iterations = ",".join(nav_ids)
 	_connect_survivor()
 	_setup_profile()
 	_read_route_markers()
+	var goal := (field.get_node("SafeRoom") as Node3D).global_position
+	if NavigationServer3D.map_get_path(survivor.get_world_3d().navigation_map, survivor.global_position, goal, true).size() <= 1:
+		push_error("No navigation path from start to goal: async navigation iterations may have left the baked navmesh off the map.")
+		quit(1)
+		return
 	for g: Gate in get_nodes_in_group(Gate.GROUP):
 		if g.armed:
 			gates_live += 1
@@ -347,6 +368,7 @@ func _run() -> void:
 		"gave_up_chase_beside_survivor": gave_up_beside,
 		"chase_lost_sight_fraction": (float(chase_lost_frames) / chase_frames) if chase_frames > 0 else 0.0,
 		"end_time": t,
+		"nav_iterations": nav_iterations,
 		"first_hit_time": first_hit_time,
 		"min_telegraph": min_telegraph if min_telegraph < 900.0 else -1.0,
 		"hits_dodge_ready": hits_dodge_ready,
