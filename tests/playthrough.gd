@@ -182,10 +182,11 @@ func _initialize() -> void:
 		bot_rng.seed = int(_arg("botseed", str(hash([seed_value, profile_name]))))
 	field = (load("res://scenes/battlefield.tscn") as PackedScene).instantiate()
 	root.add_child(field)
-	# Repeatable runs: by default the navigation map syncs on a worker thread, so which physics frame
-	# first sees a ready map (and the paths enemies and allies get on it) depends on thread timing.
-	# Sync it on the main thread instead, before the first physics frame, so a seed gives the same run.
+	# Repeatable runs: sync the navigation map and region on the main thread, so the baked navmesh
+	# is on the map on the same physics frame for a given seed.
 	NavigationServer3D.map_set_use_async_iterations(root.get_world_3d().navigation_map, false)
+	var region := (field as Battlefield).navigation_region
+	NavigationServer3D.region_set_use_async_iterations(region.get_rid(), false)
 	# --set=NodePath:property=value  (tuning sweeps; value parsed with str_to_var)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--set="):
@@ -318,6 +319,11 @@ func _run() -> void:
 	_connect_survivor()
 	_setup_profile()
 	_read_route_markers()
+	var goal := (field.get_node("SafeRoom") as Node3D).global_position
+	if NavigationServer3D.map_get_path(survivor.get_world_3d().navigation_map, survivor.global_position, goal, true).size() <= 1:
+		push_error("No navigation path from start to goal: async navigation iterations may have left the baked navmesh off the map.")
+		quit(1)
+		return
 	for g: Gate in get_nodes_in_group(Gate.GROUP):
 		if g.armed:
 			gates_live += 1
