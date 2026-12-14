@@ -1,6 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bknyf2rrvhrxq"]
 
-[ext_resource type="Shader" path="res://shaders/grid.gdshader" id="1_grid"]
+[ext_resource type="Shader" uid="uid://f7s5phht1os3" path="res://shaders/grid.gdshader" id="1_grid"]
 
 [sub_resource type="ShaderMaterial" id="Mat_0"]
 shader = ExtResource("1_grid")

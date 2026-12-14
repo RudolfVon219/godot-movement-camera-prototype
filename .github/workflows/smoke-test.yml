@@ -34,6 +34,14 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import
 
+      - name: Require uid= on every ext_resource
+        run: |
+          set -euo pipefail
+          if grep -rnE '^\[ext_resource ' --include='*.tscn' --include='*.tres' scenes resources | grep -v ' uid="uid://'; then
+            echo "::error::ext_resource without uid=: open the scene in the Godot editor and save it so references follow renames"
+            exit 1
+          fi
+
       - name: Run smoke test
         # Godot can exit 0 after a runtime script error (e.g. a stack overflow), so also fail on
         # engine error lines and require the test's own success line.

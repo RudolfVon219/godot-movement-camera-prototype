@@ -289,7 +289,7 @@ func _process_ambush(delta: float) -> void:
 
 ## Speed this enemy chases the given target at: slower (sprint_chase_factor) while it sprints.
 func chase_speed_against(chased: Node3D) -> float:
-	if chased != null and chased.has_method("is_sprinting") and chased.is_sprinting():
+	if chased != null and chased.has_method("is_sprinting") and chased.call("is_sprinting"):
 		return chase_speed * sprint_chase_factor
 	return chase_speed
 
