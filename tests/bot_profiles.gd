@@ -9,6 +9,8 @@ extends RefCounted
 
 const NAMES: Array[String] = ["novice", "casual", "competent", "skilled"]
 
+## dodge_forward_chance: chance a dodge goes to the side that keeps ground along the route (else the
+## side fixed by where the enemy stands, which can be either).
 const PROFILES := {
 	"novice": {
 		"reaction": [2.0, 3.0],          # s from first seeing a threat to reacting (dodge / first shot)
@@ -28,7 +30,7 @@ const PROFILES := {
 		"callout_delay": [2.0, 4.0],  # inferred: s from the ally targeting it to the callout
 		"ally_spacing": [5.0, 7.0],    # inferred: m, allies follow this close (scene default 3.5)
 		"keep_close": [13.0, 16.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
-		"dodge_forward_chance": [0.4, 0.6],  # inferred: chance a dodge goes to the side that keeps ground along the route (else the side fixed by where the enemy stands, which can be either)
+		"dodge_forward_chance": [0.4, 0.6],  # inferred
 		"breathe_threshold": [0.5, 0.6],  # inferred: health fraction below which the bot thinks about catching its breath
 		"breathe_chance": [0.2, 0.4],  # inferred: chance, per calm moment while hurt, that it actually stops to breathe
 		"breathe_bad_chance": [0.15, 0.3],  # inferred: chance, per tense moment while hurt, that it breathes anyway (exposed)
@@ -52,7 +54,7 @@ const PROFILES := {
 		"callout_delay": [1.5, 3.0],  # inferred: s from the ally targeting it to the callout
 		"ally_spacing": [4.0, 6.0],    # inferred: m, allies follow this close (scene default 3.5)
 		"keep_close": [10.0, 13.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
-		"dodge_forward_chance": [0.55, 0.75],  # inferred: chance a dodge goes to the side that keeps ground along the route (else the side fixed by where the enemy stands, which can be either)
+		"dodge_forward_chance": [0.55, 0.75],  # inferred
 		"breathe_threshold": [0.6, 0.7],  # inferred: health fraction below which the bot thinks about catching its breath
 		"breathe_chance": [0.45, 0.6],  # inferred: chance, per calm moment while hurt, that it actually stops to breathe
 		"breathe_bad_chance": [0.08, 0.15],  # inferred: chance, per tense moment while hurt, that it breathes anyway (exposed)
@@ -76,7 +78,7 @@ const PROFILES := {
 		"callout_delay": [1.0, 2.0],  # inferred: s from the ally targeting it to the callout
 		"ally_spacing": [3.0, 4.0],    # inferred: m, allies follow this close (scene default 3.5)
 		"keep_close": [7.0, 10.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
-		"dodge_forward_chance": [0.75, 0.9],  # inferred: chance a dodge goes to the side that keeps ground along the route (else the side fixed by where the enemy stands, which can be either)
+		"dodge_forward_chance": [0.75, 0.9],  # inferred
 		"breathe_threshold": [0.65, 0.75],  # inferred: health fraction below which the bot thinks about catching its breath
 		"breathe_chance": [0.7, 0.85],  # inferred: chance, per calm moment while hurt, that it actually stops to breathe
 		"breathe_bad_chance": [0.03, 0.07],  # inferred: chance, per tense moment while hurt, that it breathes anyway (exposed)
@@ -100,7 +102,7 @@ const PROFILES := {
 		"callout_delay": [0.5, 1.0],  # about 1 s seen in a skilled recording; range inferred: s from the ally targeting it to the callout
 		"ally_spacing": [2.0, 3.0],    # inferred: m, allies follow this close (scene default 3.5)
 		"keep_close": [5.0, 7.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
-		"dodge_forward_chance": [0.9, 1.0],  # inferred: chance a dodge goes to the side that keeps ground along the route (else the side fixed by where the enemy stands, which can be either)
+		"dodge_forward_chance": [0.9, 1.0],  # inferred
 		"breathe_threshold": [0.7, 0.8],  # inferred: health fraction below which the bot thinks about catching its breath
 		"breathe_chance": [0.88, 1.0],  # inferred: chance, per calm moment while hurt, that it actually stops to breathe
 		"breathe_bad_chance": [0.0, 0.02],  # inferred: chance, per tense moment while hurt, that it breathes anyway (exposed)
@@ -132,4 +134,31 @@ const KEEP_CLOSE_WAIT := 3.0
 
 ## Uniform draw inside a [min, max] range.
 static func draw(rng: RandomNumberGenerator, range_value: Array) -> float:
-	return rng.randf_range(float(range_value[0]), float(range_value[1]))
+	var low_value: float = range_value[0]
+	var high_value: float = range_value[1]
+	return rng.randf_range(low_value, high_value)
+
+
+## The [min, max] range stored under `key` in `profile`.
+static func range_of(profile: Dictionary, key: String) -> Array:
+	return profile[key]
+
+
+## The minimum of the range stored under `key`.
+static func low(profile: Dictionary, key: String) -> float:
+	return range_of(profile, key)[0]
+
+
+## The maximum of the range stored under `key`.
+static func high(profile: Dictionary, key: String) -> float:
+	return range_of(profile, key)[1]
+
+
+## Uniform draw inside the range stored under `key`.
+static func draw_key(rng: RandomNumberGenerator, profile: Dictionary, key: String) -> float:
+	return draw(rng, range_of(profile, key))
+
+
+## The range stored under `key` as a Vector2(min, max).
+static func as_vector2(profile: Dictionary, key: String) -> Vector2:
+	return Vector2(low(profile, key), high(profile, key))

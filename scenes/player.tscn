@@ -1,8 +1,8 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=8 format=3 uid="uid://dp0w2x2dwn2d5"]
 
-[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
-[ext_resource type="Resource" path="res://resources/heavy_profile.tres" id="2_heavy"]
-[ext_resource type="Resource" path="res://resources/light_profile.tres" id="3_light"]
+[ext_resource type="Script" uid="uid://dtfv0hd1nq5y8" path="res://scripts/player.gd" id="1_player"]
+[ext_resource type="Resource" uid="uid://cn2ka6xghvy0e" path="res://resources/heavy_profile.tres" id="2_heavy"]
+[ext_resource type="Resource" uid="uid://bfpw0g72lsluw" path="res://resources/light_profile.tres" id="3_light"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4

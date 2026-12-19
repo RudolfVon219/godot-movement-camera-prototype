@@ -23,17 +23,17 @@ A small, generic third-person movement and orbit-camera test for **Godot 4**, wr
 
 | Input | Action |
 | --- | --- |
-| `W` `A` `S` `D` / arrow keys | Move (relative to the camera) |
+| `W/Up, S/Down, A/Left, D/Right` | Move (relative to the camera) |
 | `Shift` | Sprint |
 | `Space` | Jump |
-| `C` / right mouse button | Dodge (battlefield scene only) |
+| `C/Right Mouse Button` | Dodge (battlefield scene only) |
 | `Tab` | Toggle heavy / light movement |
 | Mouse | Look around |
-| Scroll wheel | Zoom camera in / out |
+| `Mouse Wheel Up, Mouse Wheel Down` | Zoom camera in / out |
 | `R` | Respawn at the start |
-| `Esc` | Release the mouse (click to capture it again) |
+| `Escape` | Release the mouse (click to capture it again) |
 
-All actions are defined in `project.godot` under the Input Map, so they can be rebound in *Project > Project Settings > Input Map*.
+All actions are defined in `project.godot` under the Input Map, so they can be rebound in *Project > Project Settings > Input Map*. The on-screen help is built from the Input Map at startup, and `tests/smoke_test.gd` fails when a key in this table no longer matches it.
 
 ## How to run
 

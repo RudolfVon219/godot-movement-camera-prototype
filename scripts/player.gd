@@ -39,6 +39,8 @@ var _sprinting: bool = false
 ## Extra snap distance beyond max_step_height so the body stays glued to the
 ## ground when stepping down a step of that height.
 const STEP_SNAP_PADDING: float = 0.05
+## Squared horizontal motion in one physics step (m squared) below which no step-up is attempted.
+const STEP_MIN_MOTION_SQUARED: float = 0.000001
 
 
 func _ready() -> void:
@@ -120,7 +122,7 @@ func _try_step_up(delta: float) -> void:
 	if not is_on_floor() or velocity.y > 0.0:
 		return
 	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
-	if motion.length_squared() < 0.000001:
+	if motion.length_squared() < STEP_MIN_MOTION_SQUARED:
 		return
 	var hit := KinematicCollision3D.new()
 	if not test_move(global_transform, motion, hit):

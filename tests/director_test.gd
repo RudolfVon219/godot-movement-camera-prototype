@@ -134,7 +134,8 @@ func _run() -> void:
 	var struggling_field: Node = parts[0]
 	var struggling: Director = parts[1]
 	_check(struggling.adaptive and absf(struggling.difficulty_level) < BASELINE_TOLERANCE, "a new director starts adaptive, at the baseline level")
-	_struggle(struggling, parts[2])
+	var struggling_survivor: Survivor = parts[2]
+	_struggle(struggling, struggling_survivor)
 	var struggle_level := struggling.difficulty_level
 	_check(struggle_level < -0.3, "a survivor who keeps getting hurt pulls the level down (%.2f)" % struggle_level)
 	_check(struggle_level >= struggling.difficulty_tuning.min_level - 0.0001, "...and not below min_level")
@@ -146,7 +147,8 @@ func _run() -> void:
 	parts = await _field()
 	var cruising_field: Node = parts[0]
 	var cruising: Director = parts[1]
-	_cruise(cruising, parts[2])
+	var cruising_survivor: Survivor = parts[2]
+	_cruise(cruising, cruising_survivor)
 	var cruise_level := cruising.difficulty_level
 	_check(cruise_level > 0.3, "a survivor who walks on untouched pushes the level up (%.2f)" % cruise_level)
 	_check(cruise_level <= cruising.difficulty_tuning.max_level + 0.0001, "...and not above max_level")
@@ -160,9 +162,9 @@ func _run() -> void:
 	var field: Node = parts[0]
 	var director: Director = parts[1]
 	var survivor: Survivor = parts[2]
-	var spawns := {}
-	var brutes := {}
-	var gate_sizes := {}
+	var spawns: Dictionary[float, int] = {}
+	var brutes: Dictionary[float, int] = {}
+	var gate_sizes: Dictionary[float, int] = {}
 	for level: float in [EASY, 0.0, HARD]:
 		_freeze(director, survivor, level)
 		spawns[level] = _spawns_per_session(director)
