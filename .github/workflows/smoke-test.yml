@@ -94,6 +94,14 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' breathing.log
 
+      - name: HUD help is built from the Input Map
+        run: |
+          set -euo pipefail
+          if grep -nwE 'WASD|Shift|Tab|Space|Esc' scenes/hud.tscn; then
+            echo "::error::build this from InputMap in hud.gd, not scenes/hud.tscn"
+            exit 1
+          fi
+
       - name: Run bot route-following checks
         run: |
           set -euo pipefail

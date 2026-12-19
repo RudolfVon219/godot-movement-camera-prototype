@@ -120,6 +120,7 @@ func _run() -> void:
 	_check(_player.is_on_floor(), "player lands and stands on the floor")
 	_check(_player.profile == _player.heavy_profile, "starts with the heavy profile")
 	_check(get_first_node_in_group("level") != null, "level geometry is in the scene")
+	_test_hud_help()
 
 	# --- Profile property ---
 	var emitted: Array[MovementProfile] = []
@@ -264,6 +265,37 @@ func _run() -> void:
 	print("")
 	print("%s: %d failure(s)" % ["FAILED" if _failures > 0 else "ALL CHECKS PASSED", _failures])
 	quit(1 if _failures > 0 else 0)
+
+
+## The HUD help and the README controls table are read from, or checked against, the Input Map.
+func _test_hud_help() -> void:
+	var hud: Hud = _main.get_node("Hud")
+	var help := hud.build_help_text()
+	_check((hud.get_node("%HelpLabel") as Label).text == help, "the HUD help label shows the generated help")
+	var readme := FileAccess.get_file_as_string("res://README.md")
+	var documented: Array[PackedStringArray] = [PackedStringArray(["Dodge", "dodge"])]
+	for line: Array in Hud.help_lines:
+		var actions := PackedStringArray(line.slice(1))
+		if actions.is_empty():
+			continue
+		var keys := Hud.keys_text(actions)
+		_check(help.contains("%s  %s" % [keys, line[0]]), "HUD help lists %s under %s" % [line[0], keys])
+		documented.append(line)
+	for line in documented:
+		var keys := Hud.keys_text(PackedStringArray(line.slice(1)))
+		_check(readme.contains("| `%s` |" % keys),
+				"README controls table has a row for `%s` (%s); update it from the Input Map" % [keys, line[0]])
+
+	var original_events := InputMap.action_get_events("jump")
+	InputMap.action_erase_events("jump")
+	var rebound := InputEventKey.new()
+	rebound.physical_keycode = KEY_J
+	InputMap.action_add_event("jump", rebound)
+	_check(hud.build_help_text().contains("J  Jump"), "rebinding jump changes the HUD help")
+	InputMap.action_erase_events("jump")
+	for event in original_events:
+		InputMap.action_add_event("jump", event)
+	_check(hud.build_help_text() == help, "restoring the binding restores the HUD help")
 
 
 func _tap_wheel(button: MouseButton) -> void:
