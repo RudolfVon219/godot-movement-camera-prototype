@@ -9,31 +9,51 @@ extends RefCounted
 
 const NAMES: Array[String] = ["novice", "casual", "competent", "skilled"]
 
-## dodge_forward_chance: chance a dodge goes to the side that keeps ground along the route (else the
-## side fixed by where the enemy stands, which can be either).
+## What each key means (units and meaning), written once here instead of on every profile:
+##   reaction: s from first seeing a threat to reacting (dodge / first shot)
+##   hesitate_chance: chance to stop at a gate opening or blind corner
+##   hesitate_time: s
+##   caution_time: s of cautious mood after a teammate goes down
+##   revive_near: s before an ally starts a revive, near and free
+##   revive_busy: s, far away or fighting
+##   stray_chance: chance per route section to wander off the line
+##   stray_dist: m
+##   regroup_time: s, longest wait for the team to close up
+##   hear_radius: m, an off-screen threat this close can be heard
+##   hear_chance: chance a threat inside hear_radius is noticed
+##   hear_delay: s added to the reaction delay for a heard threat
+##   glance_rate: check-behind glances per second
+##   callout_chance: chance an ally calls out a threat it targets that the bot has not seen
+##   callout_delay: s from the ally targeting it to the callout
+##   ally_spacing: m, allies follow this close (scene default 3.5)
+##   keep_close: m, the bot waits (up to 3 s) when no standing ally is this close
+##   dodge_forward_chance: chance a dodge goes to the side that keeps ground along the route (else the side fixed by where the enemy stands, which can be either)
+##   breathe_threshold: health fraction below which the bot thinks about catching its breath
+##   breathe_chance: chance, per calm moment while hurt, that it actually stops to breathe
+##   breathe_bad_chance: chance, per tense moment while hurt, that it breathes anyway (exposed)
 const PROFILES := {
 	"novice": {
 		"reaction": [2.0, 3.0],          # s from first seeing a threat to reacting (dodge / first shot)
-		"hesitate_chance": [0.6, 0.8],   # inferred: chance to stop at a gate opening or blind corner
-		"hesitate_time": [1.0, 3.0],     # inferred: s
-		"caution_time": [30.0, 60.0],    # inferred: s of cautious mood after a teammate goes down
-		"revive_near": [5.0, 9.0],       # inferred: s before an ally starts a revive, near and free
-		"revive_busy": [16.0, 22.0],     # inferred: s, far away or fighting
-		"stray_chance": [0.3, 0.5],      # inferred: chance per route section to wander off the line
+		"hesitate_chance": [0.6, 0.8],   # inferred
+		"hesitate_time": [1.0, 3.0],     # inferred
+		"caution_time": [30.0, 60.0],    # inferred
+		"revive_near": [5.0, 9.0],       # inferred
+		"revive_busy": [16.0, 22.0],     # inferred
+		"stray_chance": [0.3, 0.5],      # inferred
 		"stray_dist": [3.0, 10.0],       # m
 		"regroup_time": [10.0, 20.0],    # s, longest wait for the team to close up
-		"hear_radius": [4.0, 6.0],    # inferred: m, an off-screen threat this close can be heard
-		"hear_chance": [0.3, 0.5],    # inferred: chance a threat inside hear_radius is noticed
-		"hear_delay": [1.0, 2.0],     # inferred: s added to the reaction delay for a heard threat
-		"glance_rate": [0.01, 0.03],  # inferred: check-behind glances per second
-		"callout_chance": [0.1, 0.2], # inferred: chance an ally calls out a threat it targets that the bot has not seen
-		"callout_delay": [2.0, 4.0],  # inferred: s from the ally targeting it to the callout
-		"ally_spacing": [5.0, 7.0],    # inferred: m, allies follow this close (scene default 3.5)
-		"keep_close": [13.0, 16.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
+		"hear_radius": [4.0, 6.0],    # inferred
+		"hear_chance": [0.3, 0.5],    # inferred
+		"hear_delay": [1.0, 2.0],     # inferred
+		"glance_rate": [0.01, 0.03],  # inferred
+		"callout_chance": [0.1, 0.2], # inferred
+		"callout_delay": [2.0, 4.0],  # inferred
+		"ally_spacing": [5.0, 7.0],    # inferred
+		"keep_close": [13.0, 16.0],     # inferred
 		"dodge_forward_chance": [0.4, 0.6],  # inferred
-		"breathe_threshold": [0.5, 0.6],  # inferred: health fraction below which the bot thinks about catching its breath
-		"breathe_chance": [0.2, 0.4],  # inferred: chance, per calm moment while hurt, that it actually stops to breathe
-		"breathe_bad_chance": [0.15, 0.3],  # inferred: chance, per tense moment while hurt, that it breathes anyway (exposed)
+		"breathe_threshold": [0.5, 0.6],  # inferred
+		"breathe_chance": [0.2, 0.4],  # inferred
+		"breathe_bad_chance": [0.15, 0.3],  # inferred
 		"abandon_near_goal": false,
 	},
 	"casual": {
@@ -46,18 +66,18 @@ const PROFILES := {
 		"stray_chance": [0.25, 0.4],     # inferred
 		"stray_dist": [5.0, 15.0],
 		"regroup_time": [5.0, 30.0],
-		"hear_radius": [6.0, 8.0],    # inferred: m, an off-screen threat this close can be heard
-		"hear_chance": [0.5, 0.7],    # inferred: chance a threat inside hear_radius is noticed
-		"hear_delay": [0.5, 1.5],     # inferred: s added to the reaction delay for a heard threat
-		"glance_rate": [0.03, 0.06],  # inferred: check-behind glances per second
-		"callout_chance": [0.3, 0.5], # inferred: chance an ally calls out a threat it targets that the bot has not seen
-		"callout_delay": [1.5, 3.0],  # inferred: s from the ally targeting it to the callout
-		"ally_spacing": [4.0, 6.0],    # inferred: m, allies follow this close (scene default 3.5)
-		"keep_close": [10.0, 13.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
+		"hear_radius": [6.0, 8.0],    # inferred
+		"hear_chance": [0.5, 0.7],    # inferred
+		"hear_delay": [0.5, 1.5],     # inferred
+		"glance_rate": [0.03, 0.06],  # inferred
+		"callout_chance": [0.3, 0.5], # inferred
+		"callout_delay": [1.5, 3.0],  # inferred
+		"ally_spacing": [4.0, 6.0],    # inferred
+		"keep_close": [10.0, 13.0],     # inferred
 		"dodge_forward_chance": [0.55, 0.75],  # inferred
-		"breathe_threshold": [0.6, 0.7],  # inferred: health fraction below which the bot thinks about catching its breath
-		"breathe_chance": [0.45, 0.6],  # inferred: chance, per calm moment while hurt, that it actually stops to breathe
-		"breathe_bad_chance": [0.08, 0.15],  # inferred: chance, per tense moment while hurt, that it breathes anyway (exposed)
+		"breathe_threshold": [0.6, 0.7],  # inferred
+		"breathe_chance": [0.45, 0.6],  # inferred
+		"breathe_bad_chance": [0.08, 0.15],  # inferred
 		"abandon_near_goal": false,
 	},
 	"competent": {
@@ -70,18 +90,18 @@ const PROFILES := {
 		"stray_chance": [0.1, 0.2],      # inferred
 		"stray_dist": [3.0, 15.0],
 		"regroup_time": [5.0, 10.0],
-		"hear_radius": [8.0, 11.0],    # inferred: m, an off-screen threat this close can be heard
-		"hear_chance": [0.7, 0.85],    # inferred: chance a threat inside hear_radius is noticed
-		"hear_delay": [0.3, 1.0],     # inferred: s added to the reaction delay for a heard threat
-		"glance_rate": [0.08, 0.12],  # inferred: check-behind glances per second
-		"callout_chance": [0.6, 0.75], # inferred: chance an ally calls out a threat it targets that the bot has not seen
-		"callout_delay": [1.0, 2.0],  # inferred: s from the ally targeting it to the callout
-		"ally_spacing": [3.0, 4.0],    # inferred: m, allies follow this close (scene default 3.5)
-		"keep_close": [7.0, 10.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
+		"hear_radius": [8.0, 11.0],    # inferred
+		"hear_chance": [0.7, 0.85],    # inferred
+		"hear_delay": [0.3, 1.0],     # inferred
+		"glance_rate": [0.08, 0.12],  # inferred
+		"callout_chance": [0.6, 0.75], # inferred
+		"callout_delay": [1.0, 2.0],  # inferred
+		"ally_spacing": [3.0, 4.0],    # inferred
+		"keep_close": [7.0, 10.0],     # inferred
 		"dodge_forward_chance": [0.75, 0.9],  # inferred
-		"breathe_threshold": [0.65, 0.75],  # inferred: health fraction below which the bot thinks about catching its breath
-		"breathe_chance": [0.7, 0.85],  # inferred: chance, per calm moment while hurt, that it actually stops to breathe
-		"breathe_bad_chance": [0.03, 0.07],  # inferred: chance, per tense moment while hurt, that it breathes anyway (exposed)
+		"breathe_threshold": [0.65, 0.75],  # inferred
+		"breathe_chance": [0.7, 0.85],  # inferred
+		"breathe_bad_chance": [0.03, 0.07],  # inferred
 		"abandon_near_goal": false,
 	},
 	"skilled": {
@@ -94,18 +114,18 @@ const PROFILES := {
 		"stray_chance": [0.0, 0.1],
 		"stray_dist": [5.0, 15.0],
 		"regroup_time": [2.0, 5.0],      # inferred
-		"hear_radius": [10.0, 14.0],    # inferred: m, an off-screen threat this close can be heard
-		"hear_chance": [0.85, 1.0],    # inferred: chance a threat inside hear_radius is noticed
-		"hear_delay": [0.0, 0.5],     # inferred: s added to the reaction delay for a heard threat
-		"glance_rate": [0.15, 0.25],  # inferred: check-behind glances per second
-		"callout_chance": [0.85, 0.95], # inferred: chance an ally calls out a threat it targets that the bot has not seen
-		"callout_delay": [0.5, 1.0],  # about 1 s seen in a skilled recording; range inferred: s from the ally targeting it to the callout
-		"ally_spacing": [2.0, 3.0],    # inferred: m, allies follow this close (scene default 3.5)
-		"keep_close": [5.0, 7.0],     # inferred: m, the bot waits (up to 3 s) when no standing ally is this close
+		"hear_radius": [10.0, 14.0],    # inferred
+		"hear_chance": [0.85, 1.0],    # inferred
+		"hear_delay": [0.0, 0.5],     # inferred
+		"glance_rate": [0.15, 0.25],  # inferred
+		"callout_chance": [0.85, 0.95], # inferred
+		"callout_delay": [0.5, 1.0],  # about 1 s seen in a skilled recording; range inferred
+		"ally_spacing": [2.0, 3.0],    # inferred
+		"keep_close": [5.0, 7.0],     # inferred
 		"dodge_forward_chance": [0.9, 1.0],  # inferred
-		"breathe_threshold": [0.7, 0.8],  # inferred: health fraction below which the bot thinks about catching its breath
-		"breathe_chance": [0.88, 1.0],  # inferred: chance, per calm moment while hurt, that it actually stops to breathe
-		"breathe_bad_chance": [0.0, 0.02],  # inferred: chance, per tense moment while hurt, that it breathes anyway (exposed)
+		"breathe_threshold": [0.7, 0.8],  # inferred
+		"breathe_chance": [0.88, 1.0],  # inferred
+		"breathe_bad_chance": [0.0, 0.02],  # inferred
 		"abandon_near_goal": true,
 	},
 }
