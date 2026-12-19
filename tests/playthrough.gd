@@ -40,6 +40,8 @@ const BREATH_CAP_MARGIN := 0.01
 
 ## A dodge side whose dot with the route direction is below this (in absolute value) counts as across the route.
 const DODGE_ACROSS_ROUTE := 0.35
+## A dodge whose dot with the route direction is below minus this counts as going back along the route (dodges_back).
+const DODGE_BACK_ALONG_ROUTE := 0.3
 
 ## Simulated seconds per physics frame, from the project's physics tick rate.
 var physics_step: float = 1.0 / Engine.physics_ticks_per_second
@@ -585,7 +587,7 @@ func _auto_dodge() -> void:
 				side = -side
 			if survivor.dodge(side):
 				dodges += 1
-				if side.dot(route) < -0.3:
+				if side.dot(route) < -DODGE_BACK_ALONG_ROUTE:
 					dodges_back += 1
 
 
