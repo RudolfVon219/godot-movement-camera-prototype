@@ -1,6 +1,6 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=5 format=3 uid="uid://4plg0ytq2j1y"]
 
-[ext_resource type="Script" path="res://scripts/battlefield/combat_hud.gd" id="1_hud"]
+[ext_resource type="Script" uid="uid://dsgtnh5cou57s" path="res://scripts/battlefield/combat_hud.gd" id="1_hud"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBox_bar_bg"]
 bg_color = Color(0, 0, 0, 0.55)

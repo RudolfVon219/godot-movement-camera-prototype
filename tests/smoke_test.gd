@@ -3,6 +3,23 @@ extends SceneTree
 ##   godot --headless --script res://tests/smoke_test.gd
 ## Exits with code 0 when every check passes, 1 otherwise.
 
+## Metres along the route from the alarm's centre at which the survivor sets it off (inside its trigger box).
+const ALARM_TRIGGER_OFFSET: float = -2.8
+## Metres along the route from the safe room's centre at which the survivor has clearly left it.
+const SAFE_ROOM_EXIT_OFFSET: float = 18.0
+## A gate counts as "just before the safe room" when it is within this many metres before the safe room's centre.
+const GATE_BEFORE_SAFE_ROOM_RANGE: float = 20.0
+## Metres beyond a gate at which the survivor looks back at its closets.
+const BEYOND_GATE_LOOK_BACK: float = 21.5
+## Metres before a gate, inside its load distance, at which the survivor approaches it.
+const GATE_APPROACH_DISTANCE: float = 25.0
+## Metres outside a gate's strike distance at which dormant enemies must still wait.
+const OUTSIDE_STRIKE_MARGIN: float = 1.5
+## Metres inside a gate's strike distance at which the survivor sets the strike off.
+const INSIDE_STRIKE_MARGIN: float = 1.0
+## Metres beyond a gate's unload distance at which backtracking unloads it.
+const BEYOND_UNLOAD_MARGIN: float = 5.0
+
 # Waits and timeouts are in seconds, converted with the physics tick rate, so changing the rate
 # does not retune the checks.
 
@@ -33,6 +50,11 @@ const STAIRS_WALK_SECONDS: float = 5.0
 ## A jump must lift the player at least this high (m).
 const MIN_JUMP_HEIGHT: float = 0.3
 ## Scroll steps that are certain to hit the zoom limit.
+## World position of the marker called `marker_name` under Level/TestMarkers (scenes/level.tscn).
+func _marker(marker_name: String) -> Vector3:
+	return (_main.get_node("Level/TestMarkers/" + marker_name) as Marker3D).global_position
+
+
 const ZOOM_STEPS_TO_LIMIT: int = 40
 
 ## Time the player walks into the tall box, long enough to climb it if it did not block (s).
@@ -137,7 +159,7 @@ func _tap(action: String) -> void:
 
 
 func _measure_top_speed(sprint: bool) -> float:
-	_place_player(Vector3(0, 0.05, 30))
+	_place_player(_marker("OpenAreaA"))
 	await _seconds(SETTLE_SECONDS)
 	Input.action_press("move_forward")
 	if sprint:
@@ -150,7 +172,7 @@ func _measure_top_speed(sprint: bool) -> float:
 
 
 func _measure_jump_height() -> float:
-	_place_player(Vector3(30, 0.05, 30))
+	_place_player(_marker("OpenAreaB"))
 	await _seconds(SETTLE_SECONDS)
 	var start_y := _player.global_position.y
 	var peak := start_y
@@ -164,7 +186,7 @@ func _measure_jump_height() -> float:
 
 func _measure_turn_time() -> float:
 	# Face -Z (default), then request +X. Returns frames until the visual faces it.
-	_place_player(Vector3(0, 0.05, 20))
+	_place_player(_marker("OpenAreaC"))
 	await _seconds(SETTLE_SECONDS)
 	var visual: Node3D = _player.get_node("Visual")
 	visual.rotation.y = 0.0
@@ -209,6 +231,7 @@ func _run() -> void:
 	_check(_player.is_on_floor(), "player lands and stands on the floor")
 	_check(_player.profile == _player.heavy_profile, "starts with the heavy profile")
 	_check(get_first_node_in_group("level") != null, "level geometry is in the scene")
+	_test_hud_help()
 	var start_arm: SpringArm3D = _rig.get_node("SpringArm3D")
 	_check(is_equal_approx(start_arm.rotation.x, deg_to_rad(_rig.start_pitch_degrees)),
 			"the camera starts at start_pitch_degrees (%.0f)" % _rig.start_pitch_degrees)
@@ -269,22 +292,26 @@ func _run() -> void:
 	_check(_player.profile == _player.heavy_profile, "toggle_profile switches back to heavy")
 
 	# --- Terrain: ramp, stairs ---
-	# Gentle ramp (x=-18) rises toward +Z; face +Z by yawing the camera 180 degrees.
+	# The gentle ramp rises toward +Z; face +Z by yawing the camera 180 degrees.
 	_rig.look(Vector2(-PI, 0.0))
 	await _seconds(SETTLE_SECONDS)
-	var ramp_y := await _walk_and_get_peak_height(Vector3(-18, 0.05, 3), RAMP_WALK_SECONDS, true)
+	var ramp_y := await _walk_and_get_peak_height(_marker("RampApproach"), RAMP_WALK_SECONDS, true)
 	_check(ramp_y > 2.0, "player can walk up the gentle ramp (peak height %.2f m)" % ramp_y)
-	# Face -Z again for the stairs at x=-8.
+	# Face -Z again for the stairs.
 	_rig.look(Vector2(PI, 0.0))
 	await _seconds(SETTLE_SECONDS)
-	var stairs_y := await _walk_and_get_peak_height(Vector3(-8, 0.05, -3), STAIRS_WALK_SECONDS, false)
+	var stairs_y := await _walk_and_get_peak_height(_marker("StairsApproach"), STAIRS_WALK_SECONDS, false)
 	_check(stairs_y > 2.0, "heavy player walks up the 7 stairs without jumping (peak height %.2f m)" % stairs_y)
-	# A wall must still block: walk into the high box at (11, -8) which is 3 m tall.
-	_place_player(Vector3(11, 0.05, -3))
+	# A wall must still block: walk into the tall box.
+	_place_player(_marker("BlockingBoxApproach"))
 	await _seconds(SETTLE_SECONDS)
 	Input.action_press("move_forward")
 	await _seconds(WALL_PUSH_SECONDS)
 	_check(_player.global_position.y < 0.5, "tall box blocks the player (height %.2f m)" % _player.global_position.y)
+	var blocking_box := _main.get_node("Level/BoxLarge") as Node3D
+	_check(_player.global_position.z > blocking_box.global_position.z,
+			"the player is stopped in front of the tall box (z %.2f, box centre z %.2f)"
+			% [_player.global_position.z, blocking_box.global_position.z])
 	_release_all()
 
 	# --- Model facing ---
@@ -293,7 +320,7 @@ func _run() -> void:
 			"FacingMarker sits on the MODEL_FORWARD side of the model")
 
 	# --- Camera ---
-	_place_player(Vector3(0, 0.05, 30))
+	_place_player(_marker("OpenAreaA"))
 	await _seconds(CAMERA_SETTLE_SECONDS)
 	_check(_rig.get_actual_distance() > _rig.get_desired_distance() - 0.1,
 			"camera at full distance in open space (%.2f m)" % _rig.get_actual_distance())
@@ -302,10 +329,11 @@ func _run() -> void:
 	_check(not is_equal_approx(_rig.rotation.y, yaw_before), "mouse look changes the camera yaw")
 	_rig.look(Vector2(-100.0 * _rig.mouse_sensitivity, 0.0))
 	_rig.look(Vector2(0.0, 1000.0))
-	_check(_rig.get_node("SpringArm3D").rotation.x >= deg_to_rad(_rig.min_pitch_degrees) - 0.001,
+	var arm: SpringArm3D = _rig.get_node("SpringArm3D")
+	_check(arm.rotation.x >= deg_to_rad(_rig.min_pitch_degrees) - 0.001,
 			"pitch is clamped to the minimum")
 	_rig.look(Vector2(0.0, -1000.0))
-	_check(_rig.get_node("SpringArm3D").rotation.x <= deg_to_rad(_rig.max_pitch_degrees) + 0.001,
+	_check(arm.rotation.x <= deg_to_rad(_rig.max_pitch_degrees) + 0.001,
 			"pitch is clamped to the maximum")
 
 	var before := _rig.get_desired_distance()
@@ -327,7 +355,7 @@ func _run() -> void:
 
 	# Camera collision: stand against the south boundary wall with the camera behind us.
 	_rig.look(Vector2(0.0, -1000.0))
-	_place_player(Vector3(0, 0.05, 39.2))
+	_place_player(_marker("SouthWallCameraTest"))
 	await _seconds(CAMERA_SETTLE_SECONDS)
 	_check(_rig.get_actual_distance() < _rig.get_desired_distance() - 1.0,
 			"camera is pulled in by a wall behind the player (%.2f of %.2f m)"
@@ -363,6 +391,37 @@ func _run() -> void:
 	quit(1 if _failures > 0 else 0)
 
 
+## The HUD help and the README controls table are read from, or checked against, the Input Map.
+func _test_hud_help() -> void:
+	var hud: Hud = _main.get_node("Hud")
+	var help := hud.build_help_text()
+	_check((hud.get_node("%HelpLabel") as Label).text == help, "the HUD help label shows the generated help")
+	var readme := FileAccess.get_file_as_string("res://README.md")
+	var documented: Array[PackedStringArray] = [PackedStringArray(["Dodge", "dodge"])]
+	for line: Array in Hud.help_lines:
+		var actions := PackedStringArray(line.slice(1))
+		if actions.is_empty():
+			continue
+		var keys := Hud.keys_text(actions)
+		_check(help.contains("%s  %s" % [keys, line[0]]), "HUD help lists %s under %s" % [line[0], keys])
+		documented.append(line)
+	for line in documented:
+		var keys := Hud.keys_text(PackedStringArray(line.slice(1)))
+		_check(readme.contains("| `%s` |" % keys),
+				"README controls table has a row for `%s` (%s); update it from the Input Map" % [keys, line[0]])
+
+	var original_events := InputMap.action_get_events("jump")
+	InputMap.action_erase_events("jump")
+	var rebound := InputEventKey.new()
+	rebound.physical_keycode = KEY_J
+	InputMap.action_add_event("jump", rebound)
+	_check(hud.build_help_text().contains("J  Jump"), "rebinding jump changes the HUD help")
+	InputMap.action_erase_events("jump")
+	for event in original_events:
+		InputMap.action_add_event("jump", event)
+	_check(hud.build_help_text() == help, "restoring the binding restores the HUD help")
+
+
 func _tap_wheel(button: MouseButton) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = button
@@ -377,7 +436,7 @@ func _test_health_component() -> void:
 	health.max_health = 50.0
 	health.reset()
 	var damaged: Array[float] = []
-	var deaths := [0]
+	var deaths: Array[int] = [0]
 	health.damaged.connect(func(amount: float, _hit: HitData) -> void: damaged.append(amount))
 	health.died.connect(func() -> void: deaths[0] += 1)
 	_check(is_equal_approx(health.apply_damage(20.0), 20.0) and is_equal_approx(health.current, 30.0),
@@ -477,7 +536,7 @@ func _test_battlefield() -> void:
 	_place_body(survivor, Vector3(0, 0.1, -3))
 	var chased := await _wait_for(func() -> bool: return enemy.state == Enemy.State.CHASE, NOTICE_TIMEOUT_SECONDS)
 	_check(chased, "enemy spots the survivor and reaches CHASE (state %s)" % enemy.get_state_name())
-	_check(NavigationServer3D.map_get_iteration_id(enemy.get_node("NavigationAgent3D").get_navigation_map()) > 0,
+	_check(NavigationServer3D.map_get_iteration_id((enemy.get_node("NavigationAgent3D") as NavigationAgent3D).get_navigation_map()) > 0,
 			"navigation map is active")
 	var start_distance := enemy.global_position.distance_to(survivor.global_position)
 	await _seconds(CHASE_OBSERVE_SECONDS)
@@ -618,9 +677,9 @@ func _test_battlefield() -> void:
 	director.stress = 0.0
 	director.crescendo_peak_duration = 30.0
 	var trigger: CrescendoTrigger = field.get_node("CrescendoTrigger")
-	var crescendos := [0]
+	var crescendos: Array[int] = [0]
 	director.crescendo_started.connect(func(_origin: Vector3) -> void: crescendos[0] += 1)
-	_place_body(survivor, _ground_under(trigger) + Vector3(0, 0, -2.8))
+	_place_body(survivor, _ground_under(trigger) + Vector3(0, 0, ALARM_TRIGGER_OFFSET))
 	var fired := await _wait_for(func() -> bool: return trigger.has_fired(), REACT_TIMEOUT_SECONDS)
 	_check(fired, "walking into the alarm sets off the crescendo trigger")
 	_check(crescendos[0] == 1 and director.phase == Director.Phase.PEAK, "crescendo noise forces a PEAK")
@@ -642,7 +701,7 @@ func _test_battlefield() -> void:
 	survivor.health.current = 50.0
 	await _seconds(SHORT_PAUSE_SECONDS)
 	_check(survivor.health.current > 50.0, "the safe room heals the survivor (%.1f)" % survivor.health.current)
-	_place_body(survivor, _ground_under(safe_room) + Vector3(0, 0, 18.0))
+	_place_body(survivor, _ground_under(safe_room) + Vector3(0, 0, SAFE_ROOM_EXIT_OFFSET))
 	var left := await _wait_for(func() -> bool: return director.phase == Director.Phase.RELAX, REACT_TIMEOUT_SECONDS)
 	_check(left, "leaving the safe room hands pacing back (RELAX)")
 
@@ -654,7 +713,9 @@ func _test_battlefield() -> void:
 func _state_duration_ms(entries: Array, from_state: int, to_state: int) -> float:
 	for i in range(entries.size() - 1, 0, -1):
 		if entries[i][0] == to_state and entries[i - 1][0] == from_state:
-			return float(entries[i][1] - entries[i - 1][1])
+			var to_ms: int = entries[i][1]
+			var from_ms: int = entries[i - 1][1]
+			return float(to_ms - from_ms)
 	return 0.0
 
 
@@ -783,7 +844,7 @@ func _test_gates() -> void:
 	_check(get_nodes_in_group(Gate.GROUP).size() == 3, "the battlefield has three ambush gates")
 	var safe_room_z := (field.get_node("SafeRoom") as Node3D).global_position.z
 	var gates_before_safe_room := get_nodes_in_group(Gate.GROUP).filter(
-			func(g: Node) -> bool: return (g as Node3D).global_position.z > safe_room_z and (g as Node3D).global_position.z < safe_room_z + 20.0)
+			func(g: Node) -> bool: return (g as Node3D).global_position.z > safe_room_z and (g as Node3D).global_position.z < safe_room_z + GATE_BEFORE_SAFE_ROOM_RANGE)
 	_check(not gates_before_safe_room.is_empty(), "one gate sits just before the safe room")
 
 	# --- Invariants ---
@@ -804,7 +865,7 @@ func _test_gates() -> void:
 	_place_body(survivor, Vector3(-6, 0.1, 4)) # 2 m in front of it, well inside its sensing range.
 	sleeper.ambush_growl_interval = 0.5
 	sleeper.ambush()
-	var growls := [0]
+	var growls: Array[int] = [0]
 	sleeper.growled.connect(func() -> void: growls[0] += 1)
 	sleeper.hear_noise(sleeper.global_position, 60.0, survivor)
 	await _seconds(DORMANT_OBSERVE_SECONDS)
@@ -836,7 +897,7 @@ func _test_gates() -> void:
 	_check(visible_loads.all(func(r: Array) -> bool: return r[2]), "...and they load at least min_load_distance away")
 	_check(gate1.enemies.all(func(e: Enemy) -> bool: return e.state == Enemy.State.AMBUSH), "loaded enemies are dormant")
 	gate1.active = false
-	_place_body(survivor, _approach(gate1, -21.5)) # Beyond the gate, looking back at its closets.
+	_place_body(survivor, _approach(gate1, -BEYOND_GATE_LOOK_BACK)) # Beyond the gate, looking back at its closets.
 	rig_face(field, PI)
 	await _seconds(CAMERA_TURN_SECONDS)
 	_check(gate1.hidden_closets().is_empty(), "closets the camera can see are never used")
@@ -849,22 +910,22 @@ func _test_gates() -> void:
 	await _seconds(GATE_WATCH_SECONDS)
 	_check(gate1.state == Gate.State.LOADED and gate1.enemies.all(func(e: Enemy) -> bool: return e.state == Enemy.State.AMBUSH),
 			"enemies stay dormant while the survivor is far from the gate")
-	_place_body(survivor, _approach(gate1, gate1.strike_distance + 1.5))
+	_place_body(survivor, _approach(gate1, gate1.strike_distance + OUTSIDE_STRIKE_MARGIN))
 	await _seconds(GATE_LOAD_WAIT_SECONDS)
 	_check(gate1.state == Gate.State.LOADED and gate1.enemies.all(func(e: Enemy) -> bool: return e.state == Enemy.State.AMBUSH),
 			"enemies stay dormant just outside the strike distance")
 	_check(is_equal_approx(survivor.health.current, survivor.health.max_health), "the survivor is untouched before the strike")
 
 	# --- The strike fires once, with readable windups ---
-	var strikes := [0]
+	var strikes: Array[int] = [0]
 	gate1.struck.connect(func(_count: int) -> void: strikes[0] += 1)
 	var ambushers: Array[Enemy] = gate1.enemies.duplicate()
-	var logs := {}
+	var logs: Dictionary[Enemy, Array] = {}
 	for e in ambushers:
 		logs[e] = []
 		e.state_changed.connect(func(st: Enemy.State, _old: Enemy.State) -> void: logs[e].append([st, Time.get_ticks_msec()]))
 	survivor.health.invulnerable = true
-	_place_body(survivor, _approach(gate1, gate1.strike_distance - 1.0))
+	_place_body(survivor, _approach(gate1, gate1.strike_distance - INSIDE_STRIKE_MARGIN))
 	await _frames(EVENT_FRAMES)
 	_check(strikes[0] == 1 and gate1.state == Gate.State.FIRED, "reaching the strike distance fires the gate once")
 	var closest := 999.0
@@ -885,7 +946,7 @@ func _test_gates() -> void:
 	_check(shortest >= ambushers[0].windup_time * 1000.0 * 0.85, "every gate strike has the full readable windup (%.0f ms)" % shortest)
 	_place_body(survivor, Vector3(0, 0.1, -10))
 	await _seconds(SHORT_PAUSE_SECONDS)
-	_place_body(survivor, _approach(gate1, gate1.strike_distance - 1.0))
+	_place_body(survivor, _approach(gate1, gate1.strike_distance - INSIDE_STRIKE_MARGIN))
 	await _seconds(GATE_REENTRY_SECONDS)
 	_check(strikes[0] == 1 and gate1.state == Gate.State.FIRED, "a gate that has fired never fires again")
 	_check(_gate_enemies("Gate1").size() == ambushers.size(), "a fired gate does not reload")
@@ -899,14 +960,14 @@ func _test_gates() -> void:
 	director._set_phase(Director.Phase.RELAX)
 	director.stress = 0.0
 	gate2.active = true
-	_place_body(survivor, _approach(gate2, 25.0))
+	_place_body(survivor, _approach(gate2, GATE_APPROACH_DISTANCE))
 	await _seconds(GATE_LOAD_WAIT_SECONDS)
 	_check(gate2.state == Gate.State.IDLE and gate2.enemies.is_empty(), "a gate does not load during RELAX")
 	_check(director.request_gate_enemies(gate2) == 0, "the director sends no gate enemies during RELAX")
 	director._set_phase(Director.Phase.BUILD_UP)
 	director.enter_safe_room()
 	gate3.active = true
-	_place_body(survivor, _approach(gate3, 25.0))
+	_place_body(survivor, _approach(gate3, GATE_APPROACH_DISTANCE))
 	await _seconds(GATE_LOAD_WAIT_SECONDS)
 	_check(director.phase == Director.Phase.SAFE and gate3.state == Gate.State.IDLE and gate3.enemies.is_empty(),
 			"a gate does not load while the director is in a safe room")
@@ -918,10 +979,11 @@ func _test_gates() -> void:
 	# Loaded, then the pacing turns to RELAX before the strike: the gate stands down.
 	var waiting: Array[Enemy] = gate3.enemies.duplicate()
 	director._set_phase(Director.Phase.RELAX)
-	_place_body(survivor, _approach(gate3, gate3.strike_distance - 1.0))
+	_place_body(survivor, _approach(gate3, gate3.strike_distance - INSIDE_STRIKE_MARGIN))
 	await _seconds(SETTLE_SECONDS)
 	_check(gate3.state == Gate.State.STOOD_DOWN, "a loaded gate stands down if the director is relaxing at strike time")
-	_check(waiting.all(func(e: Variant) -> bool: return not is_instance_valid(e) or e.is_queued_for_deletion() or e.state == Enemy.State.AMBUSH),
+	var still_alive := waiting.filter(func(e: Variant) -> bool: return is_instance_valid(e))
+	_check(still_alive.all(func(e: Enemy) -> bool: return e.is_queued_for_deletion() or e.state == Enemy.State.AMBUSH),
 			"standing down never springs the enemies")
 	await _seconds(SETTLE_SECONDS)
 	_check(waiting.all(func(e: Variant) -> bool: return not is_instance_valid(e)), "standing down removes the dormant enemies")
@@ -929,16 +991,16 @@ func _test_gates() -> void:
 	# --- Backtracking unloads a loaded gate, and it can load again ---
 	director._set_phase(Director.Phase.BUILD_UP)
 	gate2.state = Gate.State.IDLE
-	_place_body(survivor, _approach(gate2, 25.0))
+	_place_body(survivor, _approach(gate2, GATE_APPROACH_DISTANCE))
 	var loaded2 := await _wait_for(func() -> bool: return gate2.state == Gate.State.LOADED, GATE_LOAD_TIMEOUT_SECONDS)
 	_check(loaded2, "gate 2 loads on approach")
 	var sleepers: Array[Enemy] = gate2.enemies.duplicate()
-	_place_body(survivor, _approach(gate2, gate2.unload_distance + 5.0))
+	_place_body(survivor, _approach(gate2, gate2.unload_distance + BEYOND_UNLOAD_MARGIN))
 	await _seconds(SETTLE_SECONDS)
 	_check(gate2.state == Gate.State.IDLE, "backtracking far away resets a loaded gate")
 	await _seconds(SETTLE_SECONDS)
 	_check(sleepers.all(func(e: Variant) -> bool: return not is_instance_valid(e)), "dormant enemies are removed when the survivor backtracks")
-	_place_body(survivor, _approach(gate2, 25.0))
+	_place_body(survivor, _approach(gate2, GATE_APPROACH_DISTANCE))
 	var reloaded := await _wait_for(func() -> bool: return gate2.state == Gate.State.LOADED, GATE_LOAD_TIMEOUT_SECONDS)
 	_check(reloaded, "an unloaded gate loads again on the next approach")
 	gate2._free_enemies()
@@ -949,7 +1011,7 @@ func _test_gates() -> void:
 	director.max_live_gates = 2
 	director.gate_min_enemies = 1
 	director.gate_max_enemies = 4
-	var plans: Array = []
+	var plans: Array[Array] = []
 	for seed_value: int in [11, 11, 12, 13, 14, 15, 16, 17, 18]:
 		var live := director.plan_gates(seed_value)
 		var plan: Array = []

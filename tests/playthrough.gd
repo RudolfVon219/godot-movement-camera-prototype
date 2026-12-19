@@ -246,7 +246,7 @@ func _track_enemies() -> void:
 			continue
 		seen[e] = "alive"
 		spawned_total += 1
-		for k: Variant in eset:
+		for k: String in eset:
 			e.set(k, eset[k])
 		_record_spawn(e)
 		e.state_changed.connect(_on_enemy_state.bind(e))
@@ -288,7 +288,8 @@ func _record_spawn(e: Enemy) -> void:
 
 
 func _on_enemy_state(s: int, old: int, e: Enemy) -> void:
-	if Enemy.State.keys()[s].contains("WINDUP"):
+	var state_name: String = Enemy.State.keys()[s]
+	if state_name.contains("WINDUP"):
 		windup_start[e] = t
 		ready70.erase(e)
 	# Gave up a chase while the survivor was alive and close by (lost-sight bug signature).
@@ -311,9 +312,11 @@ func _connect_survivor() -> void:
 			if src.has_meta("gate"):
 				hits_gate += 1
 			var sn := src.get_state_name()
-			hits_by_state[sn] = int(hits_by_state.get(sn, 0)) + 1
+			var hits_in_state: int = hits_by_state.get(sn, 0)
+			hits_by_state[sn] = hits_in_state + 1
 			if windup_start.has(src):
-				min_telegraph = minf(min_telegraph, t - float(windup_start[src]))
+				var windup_started: float = windup_start[src]
+				min_telegraph = minf(min_telegraph, t - windup_started)
 			if ready70.get(src, true):
 				hits_dodge_ready += 1
 			else:
@@ -552,7 +555,8 @@ func _auto_dodge() -> void:
 		if prog > 0.7 and not ready70.has(en):
 			ready70[en] = survivor.can_dodge()
 		if prog > 0.7 and en.global_position.distance_to(survivor.global_position) < DODGE_REACT_RANGE:
-			if not prof.is_empty() and t < float(aware_at.get(en, INF)):
+			var aware_time: float = aware_at.get(en, INF)
+			if not prof.is_empty() and t < aware_time:
 				if survivor.can_dodge():
 					dodge_frames_suppressed += 1
 				continue
@@ -619,28 +623,27 @@ func _setup_profile() -> void:
 		var ally := a as AllyFighter
 		ally.rng = RandomNumberGenerator.new()
 		ally.rng.seed = bot_rng.randi()
-		var r: Array = prof["reaction"]
-		ally.reaction_delay = Vector2(r[0], r[1])
+		ally.reaction_delay = BotProfiles.as_vector2(prof, "reaction")
 		if stage >= 3:
-			ally.revive_delay_near = Vector2(prof["revive_near"][0], prof["revive_near"][1])
-			ally.revive_delay_busy = Vector2(prof["revive_busy"][0], prof["revive_busy"][1])
+			ally.revive_delay_near = BotProfiles.as_vector2(prof, "revive_near")
+			ally.revive_delay_busy = BotProfiles.as_vector2(prof, "revive_busy")
 		if stage >= 2:
 			ally.health.died.connect(_on_ally_down)
-	dodge_forward_p = BotProfiles.draw(bot_rng, prof["dodge_forward_chance"])
-	breathe_threshold = BotProfiles.draw(bot_rng, prof["breathe_threshold"])
-	breathe_chance = BotProfiles.draw(bot_rng, prof["breathe_chance"])
-	breathe_bad_chance = BotProfiles.draw(bot_rng, prof["breathe_bad_chance"])
+	dodge_forward_p = BotProfiles.draw_key(bot_rng, prof, "dodge_forward_chance")
+	breathe_threshold = BotProfiles.draw_key(bot_rng, prof, "breathe_threshold")
+	breathe_chance = BotProfiles.draw_key(bot_rng, prof, "breathe_chance")
+	breathe_bad_chance = BotProfiles.draw_key(bot_rng, prof, "breathe_bad_chance")
 	if stage >= 2:
 		survivor.downed.connect(_start_caution)
-		hesitate_p = BotProfiles.draw(bot_rng, prof["hesitate_chance"])
+		hesitate_p = BotProfiles.draw_key(bot_rng, prof, "hesitate_chance")
 	if stage >= 6:
-		keep_close = BotProfiles.draw(bot_rng, prof["keep_close"])
+		keep_close = BotProfiles.draw_key(bot_rng, prof, "keep_close")
 		for a in allies:
-			(a as AllyFighter).follow_distance = BotProfiles.draw(bot_rng, prof["ally_spacing"])
+			(a as AllyFighter).follow_distance = BotProfiles.draw_key(bot_rng, prof, "ally_spacing")
 	if stage >= 4:
-		hear_radius = BotProfiles.draw(bot_rng, prof["hear_radius"])
-		hear_chance = BotProfiles.draw(bot_rng, prof["hear_chance"])
-		glance_rate = BotProfiles.draw(bot_rng, prof["glance_rate"])
+		hear_radius = BotProfiles.draw_key(bot_rng, prof, "hear_radius")
+		hear_chance = BotProfiles.draw_key(bot_rng, prof, "hear_chance")
+		glance_rate = BotProfiles.draw_key(bot_rng, prof, "glance_rate")
 
 
 ## A threat counts as seen when it is on screen with a clear line from the camera, or within 3 m.
@@ -665,7 +668,8 @@ func _update_awareness() -> void:
 		var d := e.global_position.distance_to(survivor.global_position)
 		var seen := d < 3.0
 		var extra := 0.0
-		if callout_at.has(e) and t >= float(callout_at[e]):
+		var callout_time: float = callout_at.get(e, INF)
+		if t >= callout_time:
 			seen = true
 		if not seen and d < 30.0 and cam != null and cam.is_position_in_frustum(aim):
 			var q := PhysicsRayQueryParameters3D.create(cam.global_position, aim, Layers.WORLD)
@@ -682,14 +686,14 @@ func _update_awareness() -> void:
 				if bot_rng.randf() < hear_chance:
 					seen = true
 					heard += 1
-					extra = BotProfiles.draw(bot_rng, prof["hear_delay"])
+					extra = BotProfiles.draw_key(bot_rng, prof, "hear_delay")
 		if not seen and stage >= 5 and not callout_rolled.has(e) and _ally_targets(e):
 			callout_rolled[e] = true
-			if bot_rng.randf() < BotProfiles.draw(bot_rng, prof["callout_chance"]):
-				callout_at[e] = t + BotProfiles.draw(bot_rng, prof["callout_delay"])
+			if bot_rng.randf() < BotProfiles.draw_key(bot_rng, prof, "callout_chance"):
+				callout_at[e] = t + BotProfiles.draw_key(bot_rng, prof, "callout_delay")
 				callouts += 1
 		if seen:
-			var delay := BotProfiles.draw(bot_rng, prof["reaction"]) + extra
+			var delay := BotProfiles.draw_key(bot_rng, prof, "reaction") + extra
 			aware_at[e] = t + delay
 			reaction_delays += 1
 			reaction_delay_sum += delay
@@ -723,7 +727,7 @@ func _ally_targets(e: Enemy) -> bool:
 
 func _start_caution() -> void:
 	caution_triggers += 1
-	caution_left = maxf(caution_left, BotProfiles.draw(bot_rng, prof["caution_time"]))
+	caution_left = maxf(caution_left, BotProfiles.draw_key(bot_rng, prof, "caution_time"))
 
 
 ## Whether the bot holds the breathe action this frame. Profiles only. When hurt below its
@@ -783,7 +787,8 @@ func _profile_holds() -> bool:
 	if stage < 2:
 		return false
 	var z := survivor.global_position.z
-	var skilled_push := bool(prof["abandon_near_goal"]) and _near_goal() and stage >= 3
+	var abandons_near_goal: bool = prof["abandon_near_goal"]
+	var skilled_push := abandons_near_goal and _near_goal() and stage >= 3
 	if caution_left > 0.0:
 		caution_left -= dt
 		cautious_time += dt
@@ -795,9 +800,9 @@ func _profile_holds() -> bool:
 				section += 1
 		if section != stray_section:
 			stray_section = section
-			if bot_rng.randf() < BotProfiles.draw(bot_rng, prof["stray_chance"]):
+			if bot_rng.randf() < BotProfiles.draw_key(bot_rng, prof, "stray_chance"):
 				var side := heading.cross(Vector3.UP).normalized() * (1.0 if bot_rng.randf() < 0.5 else -1.0)
-				var want := survivor.global_position + side * BotProfiles.draw(bot_rng, prof["stray_dist"]) + heading * 3.0
+				var want := survivor.global_position + side * BotProfiles.draw_key(bot_rng, prof, "stray_dist") + heading * 3.0
 				var map := survivor.get_world_3d().navigation_map
 				stray_target = NavigationServer3D.map_get_closest_point(map, want)
 				strays += 1
@@ -826,7 +831,7 @@ func _profile_holds() -> bool:
 				p *= 0.5
 			if bot_rng.randf() < p:
 				hesitations += 1
-				hesitate_left = BotProfiles.draw(bot_rng, prof["hesitate_time"])
+				hesitate_left = BotProfiles.draw_key(bot_rng, prof, "hesitate_time")
 				return true
 	# Spacing discipline: wait (at most KEEP_CLOSE_WAIT s at a time) for a standing ally to close in.
 	if stage >= 6 and not skilled_push:
@@ -855,7 +860,7 @@ func _profile_holds() -> bool:
 				return regroup_left > 0.0
 			if not _team_close():
 				regroup_waits += 1
-				regroup_left = BotProfiles.draw(bot_rng, prof["regroup_time"])
+				regroup_left = BotProfiles.draw_key(bot_rng, prof, "regroup_time")
 				return true
 		pulse_t = fmod(pulse_t + dt, 1.2)
 		return pulse_t > 0.8

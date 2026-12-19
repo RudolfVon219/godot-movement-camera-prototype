@@ -1,8 +1,8 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=12 format=3 uid="uid://v74irui3hed7"]
 
-[ext_resource type="Script" path="res://scripts/ai/ally_fighter.gd" id="1_ally"]
-[ext_resource type="Script" path="res://scripts/combat/health.gd" id="2_health"]
-[ext_resource type="Script" path="res://scripts/combat/hurtbox.gd" id="3_hurtbox"]
+[ext_resource type="Script" uid="uid://dqhu7f5dbtvo6" path="res://scripts/ai/ally_fighter.gd" id="1_ally"]
+[ext_resource type="Script" uid="uid://r3ulo23iqr23" path="res://scripts/combat/health.gd" id="2_health"]
+[ext_resource type="Script" uid="uid://cfqseacgyo7fh" path="res://scripts/combat/hurtbox.gd" id="3_hurtbox"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4

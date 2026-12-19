@@ -1,51 +1,42 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bknyf2rrvhrxq"]
 
-[ext_resource type="Shader" path="res://shaders/grid.gdshader" id="1_grid"]
+[ext_resource type="Shader" uid="uid://f7s5phht1os3" path="res://shaders/grid.gdshader" id="1_grid"]
 
 [sub_resource type="ShaderMaterial" id="Mat_0"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.4, 0.43, 0.47, 1)
-shader_parameter/line_color = Color(0.18, 0.1935, 0.2115, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_1"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.45, 0.5, 0.6, 1)
-shader_parameter/line_color = Color(0.2025, 0.225, 0.27, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_2"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.85, 0.55, 0.3, 1)
-shader_parameter/line_color = Color(0.3825, 0.2475, 0.135, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_3"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.35, 0.65, 0.45, 1)
-shader_parameter/line_color = Color(0.1575, 0.2925, 0.2025, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_4"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.6, 0.5, 0.8, 1)
-shader_parameter/line_color = Color(0.27, 0.225, 0.36, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_5"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.8, 0.4, 0.5, 1)
-shader_parameter/line_color = Color(0.36, 0.18, 0.225, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_6"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.9, 0.8, 0.3, 1)
-shader_parameter/line_color = Color(0.405, 0.36, 0.135, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_7"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.5, 0.5, 0.55, 1)
-shader_parameter/line_color = Color(0.225, 0.225, 0.2475, 1)
 
 [sub_resource type="ShaderMaterial" id="Mat_8"]
 shader = ExtResource("1_grid")
 shader_parameter/base_color = Color(0.7, 0.7, 0.75, 1)
-shader_parameter/line_color = Color(0.315, 0.315, 0.3375, 1)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_0"]
 size = Vector3(80, 1, 80)
@@ -613,3 +604,26 @@ shape = SubResource("BoxShape3D_25")
 mesh = SubResource("BoxMesh_25")
 surface_material_override/0 = SubResource("Mat_1")
 
+
+[node name="TestMarkers" type="Node3D" parent="."]
+
+[node name="RampApproach" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0.05, 3)
+
+[node name="StairsApproach" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 0.05, -3)
+
+[node name="BlockingBoxApproach" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0.05, -3)
+
+[node name="SouthWallCameraTest" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 39.2)
+
+[node name="OpenAreaA" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 30)
+
+[node name="OpenAreaB" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0.05, 30)
+
+[node name="OpenAreaC" type="Marker3D" parent="TestMarkers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 20)

@@ -2,7 +2,8 @@ shader_type spatial;
 // Simple world-space grid so movement speed and scale are easy to read.
 
 uniform vec4 base_color : source_color = vec4(0.55, 0.58, 0.62, 1.0);
-uniform vec4 line_color : source_color = vec4(0.25, 0.27, 0.30, 1.0);
+// Grid lines are the base colour scaled by this factor, so a new material sets only base_color.
+uniform float line_darken : hint_range(0.0, 1.0) = 0.45;
 uniform float cell_size = 1.0;
 uniform float line_width = 0.03;
 
@@ -23,6 +24,6 @@ void fragment() {
 	float aa = max(fwidth(uv.x), fwidth(uv.y));
 	float d = min(cell.x, cell.y);
 	float line = (1.0 - smoothstep(line_width, line_width + aa, d)) * (1.0 - smoothstep(0.3, 1.0, aa / cell_size));
-	ALBEDO = mix(base_color.rgb, line_color.rgb, line);
+	ALBEDO = mix(base_color.rgb, base_color.rgb * line_darken, line);
 	ROUGHNESS = 0.9;
 }
