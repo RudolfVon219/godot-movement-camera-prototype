@@ -35,66 +35,22 @@ jobs:
         run: godot --headless --path . --import
 
       - name: Run smoke test
-        # Godot can exit 0 after a runtime script error (e.g. a stack overflow), so also fail on
-        # engine error lines and require the test's own success line.
-        run: |
-          set -euo pipefail
-          godot --headless --path . --script res://tests/smoke_test.gd 2>&1 | tee smoke.log
-          if grep -E '^(SCRIPT ERROR|ERROR):' smoke.log; then
-            echo "::error::Godot reported script errors during the smoke test"
-            exit 1
-          fi
-          grep -q '^ALL CHECKS PASSED' smoke.log
+        run: tests/run_godot_test.sh smoke_test.gd
 
       - name: Run bot profile checks
-        run: |
-          set -euo pipefail
-          godot --headless --path . --script res://tests/profile_test.gd 2>&1 | tee profile.log
-          if grep -E '^(SCRIPT ERROR|ERROR):' profile.log; then
-            echo "::error::Godot reported script errors during the profile test"
-            exit 1
-          fi
-          grep -q '^ALL CHECKS PASSED' profile.log
+        run: tests/run_godot_test.sh profile_test.gd
 
       - name: Run adaptive difficulty checks
-        run: |
-          set -euo pipefail
-          godot --headless --path . --script res://tests/difficulty_test.gd 2>&1 | tee difficulty.log
-          if grep -E '^(SCRIPT ERROR|ERROR):' difficulty.log; then
-            echo "::error::Godot reported script errors during the difficulty test"
-            exit 1
-          fi
-          grep -q '^ALL CHECKS PASSED' difficulty.log
+        run: tests/run_godot_test.sh difficulty_test.gd
 
       - name: Run director lever checks
-        run: |
-          set -euo pipefail
-          godot --headless --path . --script res://tests/director_test.gd 2>&1 | tee director.log
-          if grep -E '^(SCRIPT ERROR|ERROR):' director.log; then
-            echo "::error::Godot reported script errors during the director test"
-            exit 1
-          fi
-          grep -q '^ALL CHECKS PASSED' director.log
+        run: tests/run_godot_test.sh director_test.gd
 
       - name: Run breathing checks
-        run: |
-          set -euo pipefail
-          godot --headless --path . --script res://tests/breathing_test.gd 2>&1 | tee breathing.log
-          if grep -E '^(SCRIPT ERROR|ERROR):' breathing.log; then
-            echo "::error::Godot reported script errors during the breathing test"
-            exit 1
-          fi
-          grep -q '^ALL CHECKS PASSED' breathing.log
+        run: tests/run_godot_test.sh breathing_test.gd
 
       - name: Run bot route-following checks
-        run: |
-          set -euo pipefail
-          godot --headless --path . --script res://tests/route_test.gd 2>&1 | tee route.log
-          if grep -E '^(SCRIPT ERROR|ERROR):' route.log; then
-            echo "::error::Godot reported script errors during the route test"
-            exit 1
-          fi
-          grep -q '^ALL CHECKS PASSED' route.log
+        run: tests/run_godot_test.sh route_test.gd
 
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot
