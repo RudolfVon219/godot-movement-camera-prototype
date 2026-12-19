@@ -4,15 +4,15 @@ extends CanvasLayer
 
 ## Each help line is the label followed by the Input Map actions whose keys it shows. A line with
 ## no actions is shown under MOUSE_KEYS (mouse look is not an action).
-static var help_lines: Array[PackedStringArray] = [
-	PackedStringArray(["Move", "move_forward", "move_back", "move_left", "move_right"]),
-	PackedStringArray(["Sprint", "sprint"]),
-	PackedStringArray(["Jump", "jump"]),
-	PackedStringArray(["Toggle heavy / light movement", "toggle_profile"]),
-	PackedStringArray(["Look around"]),
-	PackedStringArray(["Zoom camera", "zoom_in", "zoom_out"]),
-	PackedStringArray(["Respawn", "respawn"]),
-	PackedStringArray(["Release mouse (click to capture)", "ui_cancel"]),
+const help_lines: Array = [
+	["Move", "move_forward", "move_back", "move_left", "move_right"],
+	["Sprint", "sprint"],
+	["Jump", "jump"],
+	["Toggle heavy / light movement", "toggle_profile"],
+	["Look around"],
+	["Zoom camera", "zoom_in", "zoom_out"],
+	["Respawn", "respawn"],
+	["Release mouse (click to capture)", "ui_cancel"],
 ]
 const MOUSE_KEYS: String = "Mouse"
 
@@ -31,7 +31,7 @@ func _ready() -> void:
 func build_help_text() -> String:
 	var lines := PackedStringArray()
 	for line in help_lines:
-		var actions := line.slice(1)
+		var actions := PackedStringArray(line.slice(1))
 		var keys := keys_text(actions) if not actions.is_empty() else MOUSE_KEYS
 		lines.append("%s  %s" % [keys, line[0]])
 	return "\n".join(lines)

@@ -274,14 +274,14 @@ func _test_hud_help() -> void:
 	var readme := FileAccess.get_file_as_string("res://README.md")
 	var documented: Array[PackedStringArray] = [PackedStringArray(["Dodge", "dodge"])]
 	for line in Hud.help_lines:
-		var actions := line.slice(1)
+		var actions := PackedStringArray(line.slice(1))
 		if actions.is_empty():
 			continue
 		var keys := Hud.keys_text(actions)
 		_check(help.contains("%s  %s" % [keys, line[0]]), "HUD help lists %s under %s" % [line[0], keys])
 		documented.append(line)
 	for line in documented:
-		var keys := Hud.keys_text(line.slice(1))
+		var keys := Hud.keys_text(PackedStringArray(line.slice(1)))
 		_check(readme.contains("| `%s` |" % keys),
 				"README controls table has a row for `%s` (%s); update it from the Input Map" % [keys, line[0]])
 
