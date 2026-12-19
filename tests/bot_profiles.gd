@@ -139,20 +139,17 @@ static func draw(rng: RandomNumberGenerator, range_value: Array) -> float:
 
 ## The [min, max] range stored under `key` in `profile`.
 static func range_of(profile: Dictionary, key: String) -> Array:
-	var value: Array = profile[key]
-	return value
+	return profile[key]
 
 
 ## The minimum of the range stored under `key`.
 static func low(profile: Dictionary, key: String) -> float:
-	var value: float = range_of(profile, key)[0]
-	return value
+	return range_of(profile, key)[0]
 
 
 ## The maximum of the range stored under `key`.
 static func high(profile: Dictionary, key: String) -> float:
-	var value: float = range_of(profile, key)[1]
-	return value
+	return range_of(profile, key)[1]
 
 
 ## Uniform draw inside the range stored under `key`.
