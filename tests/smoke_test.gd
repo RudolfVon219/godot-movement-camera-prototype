@@ -50,11 +50,6 @@ const STAIRS_WALK_SECONDS: float = 5.0
 ## A jump must lift the player at least this high (m).
 const MIN_JUMP_HEIGHT: float = 0.3
 ## Scroll steps that are certain to hit the zoom limit.
-## World position of the marker called `marker_name` under Level/TestMarkers (scenes/level.tscn).
-func _marker(marker_name: String) -> Vector3:
-	return (_main.get_node("Level/TestMarkers/" + marker_name) as Marker3D).global_position
-
-
 const ZOOM_STEPS_TO_LIMIT: int = 40
 
 ## Time the player walks into the tall box, long enough to climb it if it did not block (s).
@@ -105,6 +100,11 @@ const GATE_LOAD_TIMEOUT_SECONDS: float = 2.0
 const SPRING_TIMEOUT_SECONDS: float = 1.5
 ## Longest wait for a sprung gate enemy to strike after its windup (s).
 const STRIKE_TIMEOUT_SECONDS: float = 2.0
+
+## World position of the marker called `marker_name` under Level/TestMarkers (scenes/level.tscn).
+func _marker(marker_name: String) -> Vector3:
+	return (_main.get_node("Level/TestMarkers/" + marker_name) as Marker3D).global_position
+
 
 var _failures: int = 0
 var _main: Node
