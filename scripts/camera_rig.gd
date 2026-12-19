@@ -16,6 +16,8 @@ extends Node3D
 @export_range(0.0001, 0.05, 0.0001) var mouse_sensitivity: float = 0.0025
 @export_range(-89.0, 0.0, 1.0) var min_pitch_degrees: float = -70.0
 @export_range(0.0, 89.0, 1.0) var max_pitch_degrees: float = 60.0
+## Initial pitch; clamped into [min_pitch_degrees, max_pitch_degrees] on _ready.
+@export_range(-89.0, 89.0, 1.0) var start_pitch_degrees: float = -20.0
 
 @export_group("Zoom")
 ## Closest zoom (m). Raising it past max_distance raises max_distance too.
@@ -44,13 +46,14 @@ extends Node3D
 @onready var _arm: SpringArm3D = $SpringArm3D
 
 var _yaw: float = 0.0
-var _pitch: float = deg_to_rad(-20.0)
+var _pitch: float = 0.0
 var _desired_distance: float
 
 
 func _ready() -> void:
 	# Moved every rendered frame, so opt out of physics interpolation.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_pitch = deg_to_rad(clampf(start_pitch_degrees, min_pitch_degrees, max_pitch_degrees))
 	_desired_distance = clampf(start_distance, min_distance, max_distance)
 	_arm.spring_length = _desired_distance
 	if target is CollisionObject3D:

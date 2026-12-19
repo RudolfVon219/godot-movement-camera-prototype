@@ -92,6 +92,18 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' director.log
 
+      - name: Smoke test waits are in seconds
+        run: |
+          set -euo pipefail
+          if grep -nE '_frames\([0-9]' tests/smoke_test.gd; then
+            echo "::error::raw frame count: wait with _seconds(...) or EVENT_FRAMES so a physics tick-rate change does not retune the check"
+            exit 1
+          fi
+          if grep -nE '_seconds\([0-9]|_wait_for\(.*, *[0-9]' tests/smoke_test.gd; then
+            echo "::error::unnamed wait: give the seconds passed to _seconds(...) or _wait_for(...) a named constant"
+            exit 1
+          fi
+
       - name: Battlefield smoke placements use named offsets
         run: |
           set -euo pipefail
