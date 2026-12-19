@@ -92,6 +92,23 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' director.log
 
+      - name: Battlefield smoke placements use named offsets
+        run: |
+          set -euo pipefail
+          # A number literal is a digit that does not belong to an identifier (gate1 is fine, -21.5 or + 1.5 is not).
+          if grep -nE '_approach\(' tests/smoke_test.gd | grep -v 'func _approach' | grep -E ',.*([^A-Za-z0-9_]|^)[0-9]'; then
+            echo "::error::bare offset: give the distance passed to _approach(...) a named constant"
+            exit 1
+          fi
+          if grep -nE '_ground_under\([^)]*\) \+ Vector3\(0, 0, -?[0-9]' tests/smoke_test.gd; then
+            echo "::error::bare offset: give the offset added to _ground_under(...) a named constant"
+            exit 1
+          fi
+          if grep -nE 'safe_room_z \+ [0-9]' tests/smoke_test.gd; then
+            echo "::error::bare offset: give the range after safe_room_z a named constant"
+            exit 1
+          fi
+
       - name: Run breathing checks
         run: |
           set -euo pipefail

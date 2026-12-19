@@ -3,6 +3,23 @@ extends SceneTree
 ##   godot --headless --script res://tests/smoke_test.gd
 ## Exits with code 0 when every check passes, 1 otherwise.
 
+## Metres along the route from the alarm's centre at which the survivor sets it off (inside its trigger box).
+const ALARM_TRIGGER_OFFSET: float = -2.8
+## Metres along the route from the safe room's centre at which the survivor has clearly left it.
+const SAFE_ROOM_EXIT_OFFSET: float = 18.0
+## A gate counts as "just before the safe room" when it is within this many metres before the safe room's centre.
+const GATE_BEFORE_SAFE_ROOM_RANGE: float = 20.0
+## Metres beyond a gate at which the survivor looks back at its closets.
+const BEYOND_GATE_LOOK_BACK: float = 21.5
+## Metres before a gate, inside its load distance, at which the survivor approaches it.
+const GATE_APPROACH_DISTANCE: float = 25.0
+## Metres outside a gate's strike distance at which dormant enemies must still wait.
+const OUTSIDE_STRIKE_MARGIN: float = 1.5
+## Metres inside a gate's strike distance at which the survivor sets the strike off.
+const INSIDE_STRIKE_MARGIN: float = 1.0
+## Metres beyond a gate's unload distance at which backtracking unloads it.
+const BEYOND_UNLOAD_MARGIN: float = 5.0
+
 var _failures: int = 0
 var _main: Node
 var _player: Player
@@ -564,7 +581,7 @@ func _test_battlefield() -> void:
 	var trigger: CrescendoTrigger = field.get_node("CrescendoTrigger")
 	var crescendos: Array[int] = [0]
 	director.crescendo_started.connect(func(_origin: Vector3) -> void: crescendos[0] += 1)
-	_place_body(survivor, _ground_under(trigger) + Vector3(0, 0, -2.8))
+	_place_body(survivor, _ground_under(trigger) + Vector3(0, 0, ALARM_TRIGGER_OFFSET))
 	var fired := await _wait_for(func() -> bool: return trigger.has_fired(), 30)
 	_check(fired, "walking into the alarm sets off the crescendo trigger")
 	_check(crescendos[0] == 1 and director.phase == Director.Phase.PEAK, "crescendo noise forces a PEAK")
@@ -586,7 +603,7 @@ func _test_battlefield() -> void:
 	survivor.health.current = 50.0
 	await _frames(30)
 	_check(survivor.health.current > 50.0, "the safe room heals the survivor (%.1f)" % survivor.health.current)
-	_place_body(survivor, _ground_under(safe_room) + Vector3(0, 0, 18.0))
+	_place_body(survivor, _ground_under(safe_room) + Vector3(0, 0, SAFE_ROOM_EXIT_OFFSET))
 	var left := await _wait_for(func() -> bool: return director.phase == Director.Phase.RELAX, 30)
 	_check(left, "leaving the safe room hands pacing back (RELAX)")
 
@@ -729,7 +746,7 @@ func _test_gates() -> void:
 	_check(get_nodes_in_group(Gate.GROUP).size() == 3, "the battlefield has three ambush gates")
 	var safe_room_z := (field.get_node("SafeRoom") as Node3D).global_position.z
 	var gates_before_safe_room := get_nodes_in_group(Gate.GROUP).filter(
-			func(g: Node) -> bool: return (g as Node3D).global_position.z > safe_room_z and (g as Node3D).global_position.z < safe_room_z + 20.0)
+			func(g: Node) -> bool: return (g as Node3D).global_position.z > safe_room_z and (g as Node3D).global_position.z < safe_room_z + GATE_BEFORE_SAFE_ROOM_RANGE)
 	_check(not gates_before_safe_room.is_empty(), "one gate sits just before the safe room")
 
 	# --- Invariants ---
@@ -782,7 +799,7 @@ func _test_gates() -> void:
 	_check(visible_loads.all(func(r: Array) -> bool: return r[2]), "...and they load at least min_load_distance away")
 	_check(gate1.enemies.all(func(e: Enemy) -> bool: return e.state == Enemy.State.AMBUSH), "loaded enemies are dormant")
 	gate1.active = false
-	_place_body(survivor, _approach(gate1, -21.5)) # Beyond the gate, looking back at its closets.
+	_place_body(survivor, _approach(gate1, -BEYOND_GATE_LOOK_BACK)) # Beyond the gate, looking back at its closets.
 	rig_face(field, PI)
 	await _frames(60)
 	_check(gate1.hidden_closets().is_empty(), "closets the camera can see are never used")
@@ -795,7 +812,7 @@ func _test_gates() -> void:
 	await _frames(120)
 	_check(gate1.state == Gate.State.LOADED and gate1.enemies.all(func(e: Enemy) -> bool: return e.state == Enemy.State.AMBUSH),
 			"enemies stay dormant while the survivor is far from the gate")
-	_place_body(survivor, _approach(gate1, gate1.strike_distance + 1.5))
+	_place_body(survivor, _approach(gate1, gate1.strike_distance + OUTSIDE_STRIKE_MARGIN))
 	await _frames(90)
 	_check(gate1.state == Gate.State.LOADED and gate1.enemies.all(func(e: Enemy) -> bool: return e.state == Enemy.State.AMBUSH),
 			"enemies stay dormant just outside the strike distance")
@@ -810,7 +827,7 @@ func _test_gates() -> void:
 		logs[e] = []
 		e.state_changed.connect(func(st: Enemy.State, _old: Enemy.State) -> void: logs[e].append([st, Time.get_ticks_msec()]))
 	survivor.health.invulnerable = true
-	_place_body(survivor, _approach(gate1, gate1.strike_distance - 1.0))
+	_place_body(survivor, _approach(gate1, gate1.strike_distance - INSIDE_STRIKE_MARGIN))
 	await _frames(2)
 	_check(strikes[0] == 1 and gate1.state == Gate.State.FIRED, "reaching the strike distance fires the gate once")
 	var closest := 999.0
@@ -831,7 +848,7 @@ func _test_gates() -> void:
 	_check(shortest >= ambushers[0].windup_time * 1000.0 * 0.85, "every gate strike has the full readable windup (%.0f ms)" % shortest)
 	_place_body(survivor, Vector3(0, 0.1, -10))
 	await _frames(30)
-	_place_body(survivor, _approach(gate1, gate1.strike_distance - 1.0))
+	_place_body(survivor, _approach(gate1, gate1.strike_distance - INSIDE_STRIKE_MARGIN))
 	await _frames(60)
 	_check(strikes[0] == 1 and gate1.state == Gate.State.FIRED, "a gate that has fired never fires again")
 	_check(_gate_enemies("Gate1").size() == ambushers.size(), "a fired gate does not reload")
@@ -845,14 +862,14 @@ func _test_gates() -> void:
 	director._set_phase(Director.Phase.RELAX)
 	director.stress = 0.0
 	gate2.active = true
-	_place_body(survivor, _approach(gate2, 25.0))
+	_place_body(survivor, _approach(gate2, GATE_APPROACH_DISTANCE))
 	await _frames(90)
 	_check(gate2.state == Gate.State.IDLE and gate2.enemies.is_empty(), "a gate does not load during RELAX")
 	_check(director.request_gate_enemies(gate2) == 0, "the director sends no gate enemies during RELAX")
 	director._set_phase(Director.Phase.BUILD_UP)
 	director.enter_safe_room()
 	gate3.active = true
-	_place_body(survivor, _approach(gate3, 25.0))
+	_place_body(survivor, _approach(gate3, GATE_APPROACH_DISTANCE))
 	await _frames(90)
 	_check(director.phase == Director.Phase.SAFE and gate3.state == Gate.State.IDLE and gate3.enemies.is_empty(),
 			"a gate does not load while the director is in a safe room")
@@ -864,7 +881,7 @@ func _test_gates() -> void:
 	# Loaded, then the pacing turns to RELAX before the strike: the gate stands down.
 	var waiting: Array[Enemy] = gate3.enemies.duplicate()
 	director._set_phase(Director.Phase.RELAX)
-	_place_body(survivor, _approach(gate3, gate3.strike_distance - 1.0))
+	_place_body(survivor, _approach(gate3, gate3.strike_distance - INSIDE_STRIKE_MARGIN))
 	await _frames(5)
 	_check(gate3.state == Gate.State.STOOD_DOWN, "a loaded gate stands down if the director is relaxing at strike time")
 	var still_alive := waiting.filter(func(e: Variant) -> bool: return is_instance_valid(e))
@@ -876,16 +893,16 @@ func _test_gates() -> void:
 	# --- Backtracking unloads a loaded gate, and it can load again ---
 	director._set_phase(Director.Phase.BUILD_UP)
 	gate2.state = Gate.State.IDLE
-	_place_body(survivor, _approach(gate2, 25.0))
+	_place_body(survivor, _approach(gate2, GATE_APPROACH_DISTANCE))
 	var loaded2 := await _wait_for(func() -> bool: return gate2.state == Gate.State.LOADED, 120)
 	_check(loaded2, "gate 2 loads on approach")
 	var sleepers: Array[Enemy] = gate2.enemies.duplicate()
-	_place_body(survivor, _approach(gate2, gate2.unload_distance + 5.0))
+	_place_body(survivor, _approach(gate2, gate2.unload_distance + BEYOND_UNLOAD_MARGIN))
 	await _frames(5)
 	_check(gate2.state == Gate.State.IDLE, "backtracking far away resets a loaded gate")
 	await _frames(5)
 	_check(sleepers.all(func(e: Variant) -> bool: return not is_instance_valid(e)), "dormant enemies are removed when the survivor backtracks")
-	_place_body(survivor, _approach(gate2, 25.0))
+	_place_body(survivor, _approach(gate2, GATE_APPROACH_DISTANCE))
 	var reloaded := await _wait_for(func() -> bool: return gate2.state == Gate.State.LOADED, 120)
 	_check(reloaded, "an unloaded gate loads again on the next approach")
 	gate2._free_enemies()
