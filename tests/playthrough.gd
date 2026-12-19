@@ -72,7 +72,10 @@ var dodges := 0
 var breathe_threshold := 0.0
 var breathe_chance := 0.0
 var breathe_bad_chance := 0.0
-var breath_mode := 0 # 0 none, 1 calm breath (until calm ends or the cap), 2 bad-moment breath (timed)
+## What the bot is doing about breathing: nothing, a calm breath (until calm ends or the cap), or a
+## short exposed breath in a bad moment (timed).
+enum BreathMode { NONE, CALM, BAD }
+var breath_mode: BreathMode = BreathMode.NONE
 var breath_left := 0.0
 var breath_cd := 0.0
 var bad_breaths := 0
@@ -732,21 +735,21 @@ func _start_caution() -> void:
 ## breathe_bad_chance, for a short exposed breath.
 func _bot_breathes() -> bool:
 	if prof.is_empty() or survivor.is_downed():
-		breath_mode = 0
+		breath_mode = BreathMode.NONE
 		return false
 	var hp := survivor.health.current / survivor.health.max_health
 	var cap := survivor.breath_cap_hp() / maxf(1.0, survivor.health.max_health) - BREATH_CAP_MARGIN
 	var calm := _calm()
-	if breath_mode == 1:
+	if breath_mode == BreathMode.CALM:
 		if calm and hp < cap:
 			return true
-		breath_mode = 0
+		breath_mode = BreathMode.NONE
 		breath_cd = BREATH_RETRY_AFTER_CALM
-	elif breath_mode == 2:
+	elif breath_mode == BreathMode.BAD:
 		breath_left -= physics_step
 		if breath_left > 0.0 and hp < cap:
 			return true
-		breath_mode = 0
+		breath_mode = BreathMode.NONE
 		breath_cd = BREATH_RETRY_AFTER_BAD
 	breath_cd -= physics_step
 	if breath_cd > 0.0 or hp >= breathe_threshold:
@@ -754,10 +757,10 @@ func _bot_breathes() -> bool:
 	breath_cd = BREATH_ROLL_INTERVAL
 	if calm:
 		if bot_rng.randf() < breathe_chance:
-			breath_mode = 1
+			breath_mode = BreathMode.CALM
 			return true
 	elif bot_rng.randf() < breathe_bad_chance:
-		breath_mode = 2
+		breath_mode = BreathMode.BAD
 		breath_left = bot_rng.randf_range(BAD_BREATH_MIN, BAD_BREATH_MAX)
 		bad_breaths += 1
 		return true
