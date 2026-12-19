@@ -59,7 +59,7 @@ var path_i := 0
 ## Gate positions along the route (z, south to north) and the goal z, read from the scene.
 var gate_z: Array[float] = []
 var goal_z := 0.0
-var gateroute := false # --gateroute: pass through the middle of each gate opening in BOTH builds (same route either way)
+var gateroute := false # --gateroute: pass through the middle of each gate opening
 var via := Vector3.ZERO # --via=x,z: first waypoint (forces the east or west side before the first gate)
 var has_via := false
 var replan := false # --replan: if the bot stalls, plan a new path from where it stands
