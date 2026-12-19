@@ -27,13 +27,15 @@ func _run() -> void:
 		var p := BotProfiles.lookup(profile_name)
 		var ok := not p.is_empty()
 		for key in RANGE_KEYS:
-			ok = ok and p.has(key) and p[key].size() == 2 and float(p[key][0]) <= float(p[key][1]) and float(p[key][0]) >= 0.0
+			ok = ok and p.has(key) and BotProfiles.range_of(p, key).size() == 2 and BotProfiles.low(p, key) <= BotProfiles.high(p, key) and BotProfiles.low(p, key) >= 0.0
 		_check(ok, "%s profile has every range, each min <= max" % profile_name)
-		_check(float(p["reaction"][0]) >= 1.0 and float(p["reaction"][1]) <= 3.0, "%s reaction delay is within 1-3 s" % profile_name)
-	_check(BotProfiles.lookup("skilled")["abandon_near_goal"] and not BotProfiles.lookup("casual")["abandon_near_goal"],
+		_check(BotProfiles.low(p, "reaction") >= 1.0 and BotProfiles.high(p, "reaction") <= 3.0, "%s reaction delay is within 1-3 s" % profile_name)
+	var skilled_abandons: bool = BotProfiles.lookup("skilled")["abandon_near_goal"]
+	var casual_abandons: bool = BotProfiles.lookup("casual")["abandon_near_goal"]
+	_check(skilled_abandons and not casual_abandons,
 			"only the skilled profile abandons near the goal")
-	_check(float(BotProfiles.lookup("novice")["reaction"][0]) >= float(BotProfiles.lookup("skilled")["reaction"][0])
-			and float(BotProfiles.lookup("novice")["hesitate_chance"][0]) > float(BotProfiles.lookup("skilled")["hesitate_chance"][1]),
+	_check(BotProfiles.low(BotProfiles.lookup("novice"), "reaction") >= BotProfiles.low(BotProfiles.lookup("skilled"), "reaction")
+			and BotProfiles.low(BotProfiles.lookup("novice"), "hesitate_chance") > BotProfiles.high(BotProfiles.lookup("skilled"), "hesitate_chance"),
 			"novice reacts no faster and hesitates more than skilled")
 	# Awareness must rise with skill: strictly increasing hearing radius, hearing chance and glance rate,
 	# and a strictly shorter extra delay for heard threats.
@@ -41,26 +43,26 @@ func _run() -> void:
 		var lo := BotProfiles.lookup(BotProfiles.NAMES[i])
 		var hi := BotProfiles.lookup(BotProfiles.NAMES[i + 1])
 		for key: String in ["hear_radius", "hear_chance", "glance_rate", "callout_chance"]:
-			_check(float(hi[key][0]) > float(lo[key][0]) and float(hi[key][1]) > float(lo[key][1]),
+			_check(BotProfiles.low(hi, key) > BotProfiles.low(lo, key) and BotProfiles.high(hi, key) > BotProfiles.high(lo, key),
 					"%s %s is above %s" % [BotProfiles.NAMES[i + 1], key, BotProfiles.NAMES[i]])
-		_check(float(hi["hear_delay"][1]) < float(lo["hear_delay"][1]),
+		_check(BotProfiles.high(hi, "hear_delay") < BotProfiles.high(lo, "hear_delay"),
 				"%s hears faster than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
-		_check(float(hi["ally_spacing"][1]) < float(lo["ally_spacing"][1]) and float(hi["keep_close"][1]) < float(lo["keep_close"][1]),
+		_check(BotProfiles.high(hi, "ally_spacing") < BotProfiles.high(lo, "ally_spacing") and BotProfiles.high(hi, "keep_close") < BotProfiles.high(lo, "keep_close"),
 				"%s keeps tighter spacing than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
-		_check(float(hi["dodge_forward_chance"][0]) > float(lo["dodge_forward_chance"][0])
-				and float(hi["dodge_forward_chance"][1]) > float(lo["dodge_forward_chance"][1]),
+		_check(BotProfiles.low(hi, "dodge_forward_chance") > BotProfiles.low(lo, "dodge_forward_chance")
+				and BotProfiles.high(hi, "dodge_forward_chance") > BotProfiles.high(lo, "dodge_forward_chance"),
 				"%s picks the dodge side that keeps ground more often than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
-		_check(float(hi["breathe_chance"][0]) > float(lo["breathe_chance"][0]) and float(hi["breathe_chance"][1]) > float(lo["breathe_chance"][1]),
+		_check(BotProfiles.low(hi, "breathe_chance") > BotProfiles.low(lo, "breathe_chance") and BotProfiles.high(hi, "breathe_chance") > BotProfiles.high(lo, "breathe_chance"),
 				"%s stops to breathe in calm moments more reliably than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
-		_check(float(hi["breathe_bad_chance"][1]) < float(lo["breathe_bad_chance"][1]),
+		_check(BotProfiles.high(hi, "breathe_bad_chance") < BotProfiles.high(lo, "breathe_bad_chance"),
 				"%s breathes at bad moments less often than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
-		_check(float(hi["callout_delay"][1]) < float(lo["callout_delay"][1]),
+		_check(BotProfiles.high(hi, "callout_delay") < BotProfiles.high(lo, "callout_delay"),
 				"%s team calls out faster than %s" % [BotProfiles.NAMES[i + 1], BotProfiles.NAMES[i]])
-	_check(float(BotProfiles.lookup("skilled")["breathe_chance"][1]) <= 1.0 and float(BotProfiles.lookup("novice")["breathe_chance"][1]) < 0.5,
+	_check(BotProfiles.high(BotProfiles.lookup("skilled"), "breathe_chance") <= 1.0 and BotProfiles.high(BotProfiles.lookup("novice"), "breathe_chance") < 0.5,
 			"breathing chances are probabilities, and novices often do not stop to breathe")
-	_check(float(BotProfiles.lookup("skilled")["dodge_forward_chance"][1]) <= 1.0 and float(BotProfiles.lookup("novice")["dodge_forward_chance"][1]) < 0.9,
+	_check(BotProfiles.high(BotProfiles.lookup("skilled"), "dodge_forward_chance") <= 1.0 and BotProfiles.high(BotProfiles.lookup("novice"), "dodge_forward_chance") < 0.9,
 			"dodge side choice is a probability, and novices do not pick well every time")
-	_check(float(BotProfiles.lookup("skilled")["hear_chance"][1]) <= 1.0 and float(BotProfiles.lookup("skilled")["callout_chance"][1]) <= 1.0,
+	_check(BotProfiles.high(BotProfiles.lookup("skilled"), "hear_chance") <= 1.0 and BotProfiles.high(BotProfiles.lookup("skilled"), "callout_chance") <= 1.0,
 			"hearing and callout chances are probabilities")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7

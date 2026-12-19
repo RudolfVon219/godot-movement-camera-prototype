@@ -205,10 +205,11 @@ func _run() -> void:
 	_check(not is_equal_approx(_rig.rotation.y, yaw_before), "mouse look changes the camera yaw")
 	_rig.look(Vector2(-100.0 * _rig.mouse_sensitivity, 0.0))
 	_rig.look(Vector2(0.0, 1000.0))
-	_check(_rig.get_node("SpringArm3D").rotation.x >= deg_to_rad(_rig.min_pitch_degrees) - 0.001,
+	var arm: SpringArm3D = _rig.get_node("SpringArm3D")
+	_check(arm.rotation.x >= deg_to_rad(_rig.min_pitch_degrees) - 0.001,
 			"pitch is clamped to the minimum")
 	_rig.look(Vector2(0.0, -1000.0))
-	_check(_rig.get_node("SpringArm3D").rotation.x <= deg_to_rad(_rig.max_pitch_degrees) + 0.001,
+	_check(arm.rotation.x <= deg_to_rad(_rig.max_pitch_degrees) + 0.001,
 			"pitch is clamped to the maximum")
 
 	var before := _rig.get_desired_distance()
@@ -311,7 +312,7 @@ func _test_health_component() -> void:
 	health.max_health = 50.0
 	health.reset()
 	var damaged: Array[float] = []
-	var deaths := [0]
+	var deaths: Array[int] = [0]
 	health.damaged.connect(func(amount: float, _hit: HitData) -> void: damaged.append(amount))
 	health.died.connect(func() -> void: deaths[0] += 1)
 	_check(is_equal_approx(health.apply_damage(20.0), 20.0) and is_equal_approx(health.current, 30.0),
@@ -411,7 +412,7 @@ func _test_battlefield() -> void:
 	_place_body(survivor, Vector3(0, 0.1, -3))
 	var chased := await _wait_for(func() -> bool: return enemy.state == Enemy.State.CHASE, 120)
 	_check(chased, "enemy spots the survivor and reaches CHASE (state %s)" % enemy.get_state_name())
-	_check(NavigationServer3D.map_get_iteration_id(enemy.get_node("NavigationAgent3D").get_navigation_map()) > 0,
+	_check(NavigationServer3D.map_get_iteration_id((enemy.get_node("NavigationAgent3D") as NavigationAgent3D).get_navigation_map()) > 0,
 			"navigation map is active")
 	var start_distance := enemy.global_position.distance_to(survivor.global_position)
 	await _frames(40)
@@ -552,7 +553,7 @@ func _test_battlefield() -> void:
 	director.stress = 0.0
 	director.crescendo_peak_duration = 30.0
 	var trigger: CrescendoTrigger = field.get_node("CrescendoTrigger")
-	var crescendos := [0]
+	var crescendos: Array[int] = [0]
 	director.crescendo_started.connect(func(_origin: Vector3) -> void: crescendos[0] += 1)
 	_place_body(survivor, _ground_under(trigger) + Vector3(0, 0, -2.8))
 	var fired := await _wait_for(func() -> bool: return trigger.has_fired(), 30)
@@ -588,7 +589,9 @@ func _test_battlefield() -> void:
 func _state_duration_ms(entries: Array, from_state: int, to_state: int) -> float:
 	for i in range(entries.size() - 1, 0, -1):
 		if entries[i][0] == to_state and entries[i - 1][0] == from_state:
-			return float(entries[i][1] - entries[i - 1][1])
+			var to_ms: int = entries[i][1]
+			var from_ms: int = entries[i - 1][1]
+			return float(to_ms - from_ms)
 	return 0.0
 
 
@@ -738,7 +741,7 @@ func _test_gates() -> void:
 	_place_body(survivor, Vector3(-6, 0.1, 4)) # 2 m in front of it, well inside its sensing range.
 	sleeper.ambush_growl_interval = 0.5
 	sleeper.ambush()
-	var growls := [0]
+	var growls: Array[int] = [0]
 	sleeper.growled.connect(func() -> void: growls[0] += 1)
 	sleeper.hear_noise(sleeper.global_position, 60.0, survivor)
 	await _frames(45)
@@ -790,10 +793,10 @@ func _test_gates() -> void:
 	_check(is_equal_approx(survivor.health.current, survivor.health.max_health), "the survivor is untouched before the strike")
 
 	# --- The strike fires once, with readable windups ---
-	var strikes := [0]
+	var strikes: Array[int] = [0]
 	gate1.struck.connect(func(_count: int) -> void: strikes[0] += 1)
 	var ambushers: Array[Enemy] = gate1.enemies.duplicate()
-	var logs := {}
+	var logs: Dictionary[Enemy, Array] = {}
 	for e in ambushers:
 		logs[e] = []
 		e.state_changed.connect(func(st: Enemy.State, _old: Enemy.State) -> void: logs[e].append([st, Time.get_ticks_msec()]))
@@ -855,7 +858,8 @@ func _test_gates() -> void:
 	_place_body(survivor, _approach(gate3, gate3.strike_distance - 1.0))
 	await _frames(5)
 	_check(gate3.state == Gate.State.STOOD_DOWN, "a loaded gate stands down if the director is relaxing at strike time")
-	_check(waiting.all(func(e: Variant) -> bool: return not is_instance_valid(e) or e.is_queued_for_deletion() or e.state == Enemy.State.AMBUSH),
+	var still_alive := waiting.filter(func(e: Variant) -> bool: return is_instance_valid(e))
+	_check(still_alive.all(func(e: Enemy) -> bool: return e.is_queued_for_deletion() or e.state == Enemy.State.AMBUSH),
 			"standing down never springs the enemies")
 	await _frames(5)
 	_check(waiting.all(func(e: Variant) -> bool: return not is_instance_valid(e)), "standing down removes the dormant enemies")
@@ -883,7 +887,7 @@ func _test_gates() -> void:
 	director.max_live_gates = 2
 	director.gate_min_enemies = 1
 	director.gate_max_enemies = 4
-	var plans: Array = []
+	var plans: Array[Array] = []
 	for seed_value: int in [11, 11, 12, 13, 14, 15, 16, 17, 18]:
 		var live := director.plan_gates(seed_value)
 		var plan: Array = []

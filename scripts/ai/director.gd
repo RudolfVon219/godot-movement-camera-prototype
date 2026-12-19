@@ -156,7 +156,7 @@ func _ready() -> void:
 	_spawn_timer = initial_delay
 	_current_peak_duration = peak_duration
 	if ProjectSettings.has_setting("game/difficulty/adaptive"):
-		adaptive = bool(ProjectSettings.get_setting("game/difficulty/adaptive"))
+		adaptive = ProjectSettings.get_setting("game/difficulty/adaptive")
 	if difficulty_tuning == null:
 		difficulty_tuning = DifficultyTuning.new()
 	performance = PlayerPerformance.new(difficulty_tuning)

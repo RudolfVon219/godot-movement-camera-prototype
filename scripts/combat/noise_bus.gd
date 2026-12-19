@@ -16,6 +16,6 @@ static func emit(tree: SceneTree, origin: Vector3, radius: float, source: Node =
 			continue
 		if listener is Node3D and (listener as Node3D).global_position.distance_to(origin) > radius:
 			continue
-		listener.hear_noise(origin, radius, source)
+		listener.call("hear_noise", origin, radius, source)
 		heard += 1
 	return heard

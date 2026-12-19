@@ -127,7 +127,8 @@ func shoot_at(enemy: Enemy) -> bool:
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
 	var end: Vector3 = result.position if not result.is_empty() else aim
 	_show_tracer(muzzle, end)
-	var hurtbox_hit := result.get("collider") as Hurtbox
+	var collider: Object = result.get("collider")
+	var hurtbox_hit := collider as Hurtbox
 	var landed := false
 	if hurtbox_hit != null:
 		landed = hurtbox_hit.take_hit(HitData.create(damage, self, aim - muzzle, knockback))
@@ -200,7 +201,8 @@ func _target_ready(enemy: Enemy) -> bool:
 	var id := enemy.get_instance_id()
 	if not _ready_at.has(id):
 		_ready_at[id] = _clock + _draw(reaction_delay)
-	return _clock >= float(_ready_at[id])
+	var ready_at: float = _ready_at[id]
+	return _clock >= ready_at
 
 
 func _tick_revive_wait(delta: float) -> void:

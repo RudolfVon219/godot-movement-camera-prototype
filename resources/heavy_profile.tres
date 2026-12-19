@@ -1,6 +1,6 @@
-[gd_resource type="Resource" script_class="MovementProfile" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="MovementProfile" load_steps=2 format=3 uid="uid://cn2ka6xghvy0e"]
 
-[ext_resource type="Script" path="res://scripts/movement_profile.gd" id="1_profile"]
+[ext_resource type="Script" uid="uid://cpl6hpj4lqume" path="res://scripts/movement_profile.gd" id="1_profile"]
 
 [resource]
 script = ExtResource("1_profile")
