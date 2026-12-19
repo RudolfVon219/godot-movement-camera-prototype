@@ -512,10 +512,9 @@ func _steer() -> void:
 		path_i = mini(1, path.size() - 1)
 		replans += 1
 		still_t = 0.0
-	# A dodge or a knockback can carry the survivor past its current waypoint. Never walk back to
-	# touch it: once the survivor is beyond a waypoint along the route direction, move on.
-	# A stray target the survivor has been carried past (a dodge, a knockback) is dropped: walking back
-	# to it would mean going back through the pack.
+	# A dodge or a knockback can carry the survivor past its waypoint or stray target; never walk back to
+	# touch it (that would mean going back through the pack). Drop a passed stray target, and once the
+	# survivor is beyond a waypoint along the route direction, move on to the next.
 	if stray_target != Vector3.INF and RouteFollow.is_past_point(path, path_i, stray_target, survivor.global_position):
 		stray_target = Vector3.INF
 	if stray_target == Vector3.INF:
