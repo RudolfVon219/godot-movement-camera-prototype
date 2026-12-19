@@ -30,7 +30,7 @@ func _ready() -> void:
 ## One "<keys>  <label>" line per help_lines entry, with the keys read from the Input Map.
 func build_help_text() -> String:
 	var lines := PackedStringArray()
-	for line in help_lines:
+	for line: Array in help_lines:
 		var actions := PackedStringArray(line.slice(1))
 		var keys := keys_text(actions) if not actions.is_empty() else MOUSE_KEYS
 		lines.append("%s  %s" % [keys, line[0]])

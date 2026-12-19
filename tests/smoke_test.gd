@@ -274,7 +274,7 @@ func _test_hud_help() -> void:
 	_check((hud.get_node("%HelpLabel") as Label).text == help, "the HUD help label shows the generated help")
 	var readme := FileAccess.get_file_as_string("res://README.md")
 	var documented: Array[PackedStringArray] = [PackedStringArray(["Dodge", "dodge"])]
-	for line in Hud.help_lines:
+	for line: Array in Hud.help_lines:
 		var actions := PackedStringArray(line.slice(1))
 		if actions.is_empty():
 			continue
