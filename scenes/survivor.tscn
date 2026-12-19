@@ -1,9 +1,9 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=6 format=3 uid="uid://dpetybggit88g"]
 
-[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
-[ext_resource type="Script" path="res://scripts/survivor.gd" id="2_survivor"]
-[ext_resource type="Script" path="res://scripts/combat/health.gd" id="3_health"]
-[ext_resource type="Script" path="res://scripts/combat/hurtbox.gd" id="4_hurtbox"]
+[ext_resource type="PackedScene" uid="uid://dp0w2x2dwn2d5" path="res://scenes/player.tscn" id="1_player"]
+[ext_resource type="Script" uid="uid://cj0suj4ul6ol5" path="res://scripts/survivor.gd" id="2_survivor"]
+[ext_resource type="Script" uid="uid://r3ulo23iqr23" path="res://scripts/combat/health.gd" id="3_health"]
+[ext_resource type="Script" uid="uid://cfqseacgyo7fh" path="res://scripts/combat/hurtbox.gd" id="4_hurtbox"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_hurt"]
 radius = 0.45

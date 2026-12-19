@@ -154,4 +154,31 @@ const KEEP_CLOSE_WAIT := 3.0
 
 ## Uniform draw inside a [min, max] range.
 static func draw(rng: RandomNumberGenerator, range_value: Array) -> float:
-	return rng.randf_range(float(range_value[0]), float(range_value[1]))
+	var low_value: float = range_value[0]
+	var high_value: float = range_value[1]
+	return rng.randf_range(low_value, high_value)
+
+
+## The [min, max] range stored under `key` in `profile`.
+static func range_of(profile: Dictionary, key: String) -> Array:
+	return profile[key]
+
+
+## The minimum of the range stored under `key`.
+static func low(profile: Dictionary, key: String) -> float:
+	return range_of(profile, key)[0]
+
+
+## The maximum of the range stored under `key`.
+static func high(profile: Dictionary, key: String) -> float:
+	return range_of(profile, key)[1]
+
+
+## Uniform draw inside the range stored under `key`.
+static func draw_key(rng: RandomNumberGenerator, profile: Dictionary, key: String) -> float:
+	return draw(rng, range_of(profile, key))
+
+
+## The range stored under `key` as a Vector2(min, max).
+static func as_vector2(profile: Dictionary, key: String) -> Vector2:
+	return Vector2(low(profile, key), high(profile, key))

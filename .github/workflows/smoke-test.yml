@@ -34,6 +34,14 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import
 
+      - name: Require uid= on every ext_resource
+        run: |
+          set -euo pipefail
+          if grep -rnE '^\[ext_resource ' --include='*.tscn' --include='*.tres' scenes resources | grep -v ' uid="uid://'; then
+            echo "::error::ext_resource without uid=: open the scene in the Godot editor and save it so references follow renames"
+            exit 1
+          fi
+
       - name: Run smoke test
         # Godot can exit 0 after a runtime script error (e.g. a stack overflow), so also fail on
         # engine error lines and require the test's own success line.
@@ -45,6 +53,14 @@ jobs:
             exit 1
           fi
           grep -q '^ALL CHECKS PASSED' smoke.log
+
+      - name: Smoke test places the player at markers
+        run: |
+          set -euo pipefail
+          if grep -nE 'Vector3\(-?[0-9.]+, 0\.05, -?[0-9.]+\)' tests/smoke_test.gd; then
+            echo "::error::tests/smoke_test.gd: Vector3(<literal>) placement; add a Marker3D under TestMarkers in scenes/level.tscn and look it up by name with _marker()"
+            exit 1
+          fi
 
       - name: Run bot profile checks
         run: |
@@ -76,6 +92,35 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' director.log
 
+      - name: Smoke test waits are in seconds
+        run: |
+          set -euo pipefail
+          if grep -nE '_frames\([0-9]' tests/smoke_test.gd; then
+            echo "::error::raw frame count: wait with _seconds(...) or EVENT_FRAMES so a physics tick-rate change does not retune the check"
+            exit 1
+          fi
+          if grep -nE '_seconds\([0-9]|_wait_for\(.*, *[0-9]' tests/smoke_test.gd; then
+            echo "::error::unnamed wait: give the seconds passed to _seconds(...) or _wait_for(...) a named constant"
+            exit 1
+          fi
+
+      - name: Battlefield smoke placements use named offsets
+        run: |
+          set -euo pipefail
+          # A number literal is a digit that does not belong to an identifier (gate1 is fine, -21.5 or + 1.5 is not).
+          if grep -nE '_approach\(' tests/smoke_test.gd | grep -v 'func _approach' | grep -E ',.*([^A-Za-z0-9_]|^)[0-9]'; then
+            echo "::error::bare offset: give the distance passed to _approach(...) a named constant"
+            exit 1
+          fi
+          if grep -nE '_ground_under\([^)]*\) \+ Vector3\(0, 0, -?[0-9]' tests/smoke_test.gd; then
+            echo "::error::bare offset: give the offset added to _ground_under(...) a named constant"
+            exit 1
+          fi
+          if grep -nE 'safe_room_z \+ [0-9]' tests/smoke_test.gd; then
+            echo "::error::bare offset: give the range after safe_room_z a named constant"
+            exit 1
+          fi
+
       - name: Run breathing checks
         run: |
           set -euo pipefail
@@ -85,6 +130,14 @@ jobs:
             exit 1
           fi
           grep -q '^ALL CHECKS PASSED' breathing.log
+
+      - name: HUD help is built from the Input Map
+        run: |
+          set -euo pipefail
+          if grep -nwE 'WASD|Shift|Tab|Space|Esc' scenes/hud.tscn; then
+            echo "::error::build this from InputMap in hud.gd, not scenes/hud.tscn"
+            exit 1
+          fi
 
       - name: Run bot route-following checks
         run: |
@@ -98,3 +151,11 @@ jobs:
 
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot
+
+      - name: Grid line colour is derived
+        run: |
+          set -euo pipefail
+          if grep -rn 'shader_parameter/line_color' scenes; then
+            echo "::error::line colour is derived: set line_darken instead"
+            exit 1
+          fi

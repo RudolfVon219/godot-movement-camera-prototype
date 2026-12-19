@@ -1,9 +1,9 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=7 format=3 uid="uid://dgqirw7hy4mqc"]
 
-[ext_resource type="PackedScene" path="res://scenes/level.tscn" id="1_level"]
-[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="2_player"]
-[ext_resource type="PackedScene" path="res://scenes/camera_rig.tscn" id="3_rig"]
-[ext_resource type="PackedScene" path="res://scenes/hud.tscn" id="4_hud"]
+[ext_resource type="PackedScene" uid="uid://bknyf2rrvhrxq" path="res://scenes/level.tscn" id="1_level"]
+[ext_resource type="PackedScene" uid="uid://dp0w2x2dwn2d5" path="res://scenes/player.tscn" id="2_player"]
+[ext_resource type="PackedScene" uid="uid://br3k1b7ihlv3v" path="res://scenes/camera_rig.tscn" id="3_rig"]
+[ext_resource type="PackedScene" uid="uid://ddoj37fg65ipk" path="res://scenes/hud.tscn" id="4_hud"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.35, 0.55, 0.85, 1)

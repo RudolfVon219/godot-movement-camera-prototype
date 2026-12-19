@@ -207,11 +207,13 @@ func is_dead() -> bool:
 	return state == State.DEAD
 
 
-## True when a living enemy is closer than `radius` metres to `point`.
-static func any_alive_within(tree: SceneTree, point: Vector3, radius: float) -> bool:
+## True when a living enemy is closer than `radius` metres to `point`. Dormant (ambushing) enemies
+## count unless `count_ambushing` is false.
+static func any_alive_within(tree: SceneTree, point: Vector3, radius: float, count_ambushing: bool = true) -> bool:
 	for node in tree.get_nodes_in_group(GROUP):
 		var enemy := node as Enemy
-		if not enemy.is_dead() and enemy.global_position.distance_to(point) < radius:
+		if not enemy.is_dead() and (count_ambushing or not enemy.is_ambushing()) \
+				and enemy.global_position.distance_to(point) < radius:
 			return true
 	return false
 
@@ -289,7 +291,7 @@ func _process_ambush(delta: float) -> void:
 
 ## Speed this enemy chases the given target at: slower (sprint_chase_factor) while it sprints.
 func chase_speed_against(chased: Node3D) -> float:
-	if chased != null and chased.has_method("is_sprinting") and chased.is_sprinting():
+	if chased != null and chased.has_method("is_sprinting") and chased.call("is_sprinting"):
 		return chase_speed * sprint_chase_factor
 	return chase_speed
 
