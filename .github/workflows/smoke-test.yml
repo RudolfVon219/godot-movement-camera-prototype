@@ -54,6 +54,14 @@ jobs:
           fi
           grep -q '^ALL CHECKS PASSED' smoke.log
 
+      - name: Smoke test places the player at markers
+        run: |
+          set -euo pipefail
+          if grep -nE 'Vector3\(-?[0-9.]+, 0\.05, -?[0-9.]+\)' tests/smoke_test.gd; then
+            echo "::error::tests/smoke_test.gd: Vector3(<literal>) placement; add a Marker3D under TestMarkers in scenes/level.tscn and look it up by name with _marker()"
+            exit 1
+          fi
+
       - name: Run bot profile checks
         run: |
           set -euo pipefail
