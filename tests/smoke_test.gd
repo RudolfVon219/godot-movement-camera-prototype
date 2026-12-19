@@ -35,6 +35,55 @@ const MIN_JUMP_HEIGHT: float = 0.3
 ## Scroll steps that are certain to hit the zoom limit.
 const ZOOM_STEPS_TO_LIMIT: int = 40
 
+## Time the player walks into the tall box, long enough to climb it if it did not block (s).
+const WALL_PUSH_SECONDS: float = 2.0
+## Time over which a chasing enemy must close in on the survivor (s).
+const CHASE_OBSERVE_SECONDS: float = 0.7
+## Time the survivor walks or sprints while the director's spawn clock is measured (s).
+const NOISE_SAMPLE_SECONDS: float = 1.0
+## Time for enemies to settle after the director stops driving spawns (s).
+const ENEMY_SETTLE_SECONDS: float = 1.0
+## Time the survivor walks or sprints while a facing-away enemy listens (s).
+const HEARING_SAMPLE_SECONDS: float = 0.75
+## Time a dormant enemy is watched for reactions and growls (s).
+const DORMANT_OBSERVE_SECONDS: float = 0.75
+## Time for the camera to catch up after the survivor is placed or turned (s).
+const CAMERA_CATCH_UP_SECONDS: float = 1.5
+## Time for the camera to finish turning after the rig is turned to face a new way (s).
+const CAMERA_TURN_SECONDS: float = 1.0
+## Time a gate is given to load after the survivor is placed within its load distance (s).
+const GATE_LOAD_WAIT_SECONDS: float = 1.5
+## Time a fired gate is watched after the survivor walks back inside its strike distance (s).
+const GATE_REENTRY_SECONDS: float = 1.0
+## Time the survivor stands still while dormant gate enemies just outside the strike distance are watched (s).
+const GATE_WATCH_SECONDS: float = 2.0
+## Time to heal in the safe room, and time away from a fired gate before walking back (s).
+const SHORT_PAUSE_SECONDS: float = 0.5
+## Longest wait for an enemy to notice the survivor and chase (s).
+const NOTICE_TIMEOUT_SECONDS: float = 2.0
+## Longest wait for a strike or attack windup in a fight (s).
+const ATTACK_TIMEOUT_SECONDS: float = 10.0
+## Longest wait for the survivor to recover from a hit or dodge (s).
+const RECOVERY_TIMEOUT_SECONDS: float = 2.0
+## Longest wait for a dodge to end or an enemy to finish its strike (s).
+const ACTION_END_TIMEOUT_SECONDS: float = 1.0
+## Longest wait for an ally to revive the survivor, or for allied fire to kill an enemy (s).
+const ALLY_TIMEOUT_SECONDS: float = 15.0
+## Longest wait for the first allied shot to land (s).
+const FIRST_SHOT_TIMEOUT_SECONDS: float = 4.0
+## Longest wait for the director to spawn an enemy in BUILD_UP (s).
+const SPAWN_TIMEOUT_SECONDS: float = 1.0
+## Longest wait for the director to change phase on its own timers (s).
+const PHASE_TIMEOUT_SECONDS: float = 2.0
+## Longest wait for a trigger, safe room or dormant enemy to react (s).
+const REACT_TIMEOUT_SECONDS: float = 0.5
+## Longest wait for a gate to load on approach (s).
+const GATE_LOAD_TIMEOUT_SECONDS: float = 2.0
+## Longest wait for sprung gate enemies to start chasing (s).
+const SPRING_TIMEOUT_SECONDS: float = 1.5
+## Longest wait for a sprung gate enemy to strike after its windup (s).
+const STRIKE_TIMEOUT_SECONDS: float = 2.0
+
 var _failures: int = 0
 var _main: Node
 var _player: Player
@@ -234,7 +283,7 @@ func _run() -> void:
 	_place_player(Vector3(11, 0.05, -3))
 	await _seconds(SETTLE_SECONDS)
 	Input.action_press("move_forward")
-	await _seconds(2.0)
+	await _seconds(WALL_PUSH_SECONDS)
 	_check(_player.global_position.y < 0.5, "tall box blocks the player (height %.2f m)" % _player.global_position.y)
 	_release_all()
 
@@ -426,12 +475,12 @@ func _test_battlefield() -> void:
 	enemy.state_changed.connect(func(s: Enemy.State, _old: Enemy.State) -> void: enemy_log.append([s, Time.get_ticks_msec()]))
 	_place_body(enemy, Vector3(0, 0.1, -14), PI) # Facing +Z, toward the survivor.
 	_place_body(survivor, Vector3(0, 0.1, -3))
-	var chased := await _wait_for(func() -> bool: return enemy.state == Enemy.State.CHASE, 2.0)
+	var chased := await _wait_for(func() -> bool: return enemy.state == Enemy.State.CHASE, NOTICE_TIMEOUT_SECONDS)
 	_check(chased, "enemy spots the survivor and reaches CHASE (state %s)" % enemy.get_state_name())
 	_check(NavigationServer3D.map_get_iteration_id(enemy.get_node("NavigationAgent3D").get_navigation_map()) > 0,
 			"navigation map is active")
 	var start_distance := enemy.global_position.distance_to(survivor.global_position)
-	await _seconds(0.7)
+	await _seconds(CHASE_OBSERVE_SECONDS)
 	var chase_distance := enemy.global_position.distance_to(survivor.global_position)
 	_check(chase_distance < start_distance - 1.0,
 			"chasing enemy closes in (%.1f m -> %.1f m)" % [start_distance, chase_distance])
@@ -440,7 +489,7 @@ func _test_battlefield() -> void:
 	var survivor_states: Array = []
 	survivor.state_changed.connect(func(s: Survivor.State, _old: Survivor.State) -> void: survivor_states.append(s))
 	var full := survivor.health.max_health
-	var hit := await _wait_for(func() -> bool: return survivor.health.current < full, 10.0)
+	var hit := await _wait_for(func() -> bool: return survivor.health.current < full, ATTACK_TIMEOUT_SECONDS)
 	_check(hit, "enemy strike damages the survivor (%.0f / %.0f)" % [survivor.health.current, full])
 	_check(is_equal_approx(full - survivor.health.current, enemy.hitbox.damage),
 			"one strike removes the hitbox damage (%.0f)" % (full - survivor.health.current))
@@ -453,14 +502,14 @@ func _test_battlefield() -> void:
 
 	# --- Dodge i-frames ---
 	_set_enabled(enemy, false)
-	await _wait_for(func() -> bool: return survivor.state == Survivor.State.FREE and not survivor.is_invulnerable(), 2.0)
+	await _wait_for(func() -> bool: return survivor.state == Survivor.State.FREE and not survivor.is_invulnerable(), RECOVERY_TIMEOUT_SECONDS)
 	var before := survivor.health.current
 	_check(survivor.dodge(Vector3.RIGHT), "survivor can dodge")
 	_check(survivor.is_invulnerable(), "dodge grants invulnerability frames")
 	_check(not survivor.hurtbox.take_hit(HitData.create(25.0, enemy, Vector3.FORWARD, 5.0))
 			and is_equal_approx(survivor.health.current, before), "i-frames block damage")
 	_check(not survivor.dodge(Vector3.LEFT), "cannot dodge again mid-dodge")
-	await _wait_for(func() -> bool: return survivor.state == Survivor.State.FREE, 1.0)
+	await _wait_for(func() -> bool: return survivor.state == Survivor.State.FREE, ACTION_END_TIMEOUT_SECONDS)
 	_check(not survivor.is_invulnerable(), "i-frames end after the dodge")
 	_check(not survivor.can_dodge(), "dodge has a cooldown")
 	_check(survivor.hurtbox.take_hit(HitData.create(5.0, enemy)) and survivor.health.current < before,
@@ -472,13 +521,13 @@ func _test_battlefield() -> void:
 	_place_body(enemy, survivor.global_position + Vector3(0, 0, -6))
 	enemy.rotation.y = PI
 	_set_enabled(enemy, true)
-	await _wait_for(func() -> bool: return survivor.can_dodge() and not survivor.is_invulnerable(), 2.0)
+	await _wait_for(func() -> bool: return survivor.can_dodge() and not survivor.is_invulnerable(), RECOVERY_TIMEOUT_SECONDS)
 	var speed := survivor.dodge_speed
 	survivor.dodge_speed = 0.0
-	var late := await _wait_for(func() -> bool: return enemy.get_windup_progress() > 0.85, 10.0)
+	var late := await _wait_for(func() -> bool: return enemy.get_windup_progress() > 0.85, ATTACK_TIMEOUT_SECONDS)
 	before = survivor.health.current
 	survivor.dodge(Vector3.RIGHT)
-	await _wait_for(func() -> bool: return enemy.state == Enemy.State.RECOVER, 1.0)
+	await _wait_for(func() -> bool: return enemy.state == Enemy.State.RECOVER, ACTION_END_TIMEOUT_SECONDS)
 	_check(late and enemy.state == Enemy.State.RECOVER and is_equal_approx(survivor.health.current, before),
 			"a strike that lands during i-frames does no damage")
 	survivor.dodge_speed = speed
@@ -486,14 +535,14 @@ func _test_battlefield() -> void:
 	# --- Downed and revived by an ally ---
 	_set_enabled(enemy, false)
 	_place_body(enemy, Vector3(-15, 0.1, -50))
-	await _wait_for(func() -> bool: return not survivor.is_invulnerable() and survivor.state == Survivor.State.FREE, 2.0)
+	await _wait_for(func() -> bool: return not survivor.is_invulnerable() and survivor.state == Survivor.State.FREE, RECOVERY_TIMEOUT_SECONDS)
 	survivor.hurtbox.take_hit(HitData.create(1000.0, enemy))
 	_check(survivor.is_downed(), "lethal damage downs the survivor")
 	_check(hud.build_status_text().contains("DOWNED"), "HUD shows the downed state")
 	_check(not survivor.dodge(Vector3.RIGHT), "a downed survivor cannot dodge")
 	for ally in allies:
 		_set_enabled(ally, true)
-	var revived := await _wait_for(func() -> bool: return not survivor.is_downed(), 15.0)
+	var revived := await _wait_for(func() -> bool: return not survivor.is_downed(), ALLY_TIMEOUT_SECONDS)
 	_check(revived, "an ally walks over and revives the downed survivor")
 	_check(survivor.health.current > 0.0, "revived survivor has health (%.0f)" % survivor.health.current)
 
@@ -519,9 +568,9 @@ func _test_battlefield() -> void:
 	enemy_log.clear()
 	_place_body(enemy, survivor.global_position + Vector3(0, 0, -12), PI)
 	_set_enabled(enemy, true)
-	var shot := await _wait_for(func() -> bool: return enemy.health.current < enemy.health.max_health, 4.0)
+	var shot := await _wait_for(func() -> bool: return enemy.health.current < enemy.health.max_health, FIRST_SHOT_TIMEOUT_SECONDS)
 	_check(shot, "allied fighters hit an enemy with hitscan fire")
-	var killed := await _wait_for(func() -> bool: return enemy.is_dead(), 15.0)
+	var killed := await _wait_for(func() -> bool: return enemy.is_dead(), ALLY_TIMEOUT_SECONDS)
 	_check(killed, "allied fire kills the enemy")
 	_check(enemy_log.any(func(e: Array) -> bool: return e[0] == Enemy.State.STAGGER),
 			"enough damage in a short time staggers the enemy")
@@ -544,16 +593,16 @@ func _test_battlefield() -> void:
 	_check(director.phase == Director.Phase.BUILD_UP, "director starts in BUILD_UP")
 	director.add_stress(-100.0)
 	director._spawn_timer = 0.0
-	var trickle := await _wait_for(func() -> bool: return not spawned.is_empty(), 1.0)
+	var trickle := await _wait_for(func() -> bool: return not spawned.is_empty(), SPAWN_TIMEOUT_SECONDS)
 	_check(trickle, "director spawns enemies during BUILD_UP")
 	director.add_stress(100.0)
 	await _frames(EVENT_FRAMES)
 	_check(director.phase == Director.Phase.PEAK, "high stress moves the director to PEAK")
-	var relaxed := await _wait_for(func() -> bool: return director.phase == Director.Phase.RELAX, 2.0)
+	var relaxed := await _wait_for(func() -> bool: return director.phase == Director.Phase.RELAX, PHASE_TIMEOUT_SECONDS)
 	_check(relaxed, "PEAK fades to RELAX after peak_duration")
 	_check(not director.spawns_allowed() and director.spawn_enemy() == null, "no spawns while relaxing")
 	director.stress = 0.0
-	var rebuilt := await _wait_for(func() -> bool: return director.phase == Director.Phase.BUILD_UP, 2.0)
+	var rebuilt := await _wait_for(func() -> bool: return director.phase == Director.Phase.BUILD_UP, PHASE_TIMEOUT_SECONDS)
 	_check(rebuilt, "RELAX returns to BUILD_UP")
 	_check(phases.slice(0, 3) == [Director.Phase.PEAK, Director.Phase.RELAX, Director.Phase.BUILD_UP],
 			"phase order is BUILD_UP -> PEAK -> RELAX -> BUILD_UP")
@@ -572,7 +621,7 @@ func _test_battlefield() -> void:
 	var crescendos := [0]
 	director.crescendo_started.connect(func(_origin: Vector3) -> void: crescendos[0] += 1)
 	_place_body(survivor, _ground_under(trigger) + Vector3(0, 0, -2.8))
-	var fired := await _wait_for(func() -> bool: return trigger.has_fired(), 0.5)
+	var fired := await _wait_for(func() -> bool: return trigger.has_fired(), REACT_TIMEOUT_SECONDS)
 	_check(fired, "walking into the alarm sets off the crescendo trigger")
 	_check(crescendos[0] == 1 and director.phase == Director.Phase.PEAK, "crescendo noise forces a PEAK")
 	_check(spawned.size() >= 1, "crescendo sends a wave (%d enemies)" % spawned.size())
@@ -582,19 +631,19 @@ func _test_battlefield() -> void:
 	# --- Safe room pauses the director ---
 	for e in get_nodes_in_group(Enemy.GROUP):
 		(e as Enemy).health.apply_damage(99999.0)
-	await _wait_for(func() -> bool: return survivor.state == Survivor.State.FREE, 2.0)
+	await _wait_for(func() -> bool: return survivor.state == Survivor.State.FREE, RECOVERY_TIMEOUT_SECONDS)
 	var safe_room: SafeRoom = field.get_node("SafeRoom")
 	_place_body(survivor, _ground_under(safe_room))
-	var safe := await _wait_for(func() -> bool: return director.phase == Director.Phase.SAFE, 0.5)
+	var safe := await _wait_for(func() -> bool: return director.phase == Director.Phase.SAFE, REACT_TIMEOUT_SECONDS)
 	_check(safe, "entering the safe room switches the director to SAFE")
 	_check(director.spawn_enemy() == null, "no spawns while in the safe room")
 	_check(hud.build_status_text().contains("Director: SAFE") and hud.build_status_text().contains("Stress"),
 			"HUD shows director phase and stress")
 	survivor.health.current = 50.0
-	await _seconds(0.5)
+	await _seconds(SHORT_PAUSE_SECONDS)
 	_check(survivor.health.current > 50.0, "the safe room heals the survivor (%.1f)" % survivor.health.current)
 	_place_body(survivor, _ground_under(safe_room) + Vector3(0, 0, 18.0))
-	var left := await _wait_for(func() -> bool: return director.phase == Director.Phase.RELAX, 0.5)
+	var left := await _wait_for(func() -> bool: return director.phase == Director.Phase.RELAX, REACT_TIMEOUT_SECONDS)
 	_check(left, "leaving the safe room hands pacing back (RELAX)")
 
 	field.queue_free()
@@ -659,7 +708,7 @@ func _test_sprint_noise() -> void:
 		Input.action_press("move_forward")
 		if sprint:
 			Input.action_press("sprint")
-		await _seconds(1.0)
+		await _seconds(NOISE_SAMPLE_SECONDS)
 		_release_all()
 		drops.append(before - director._spawn_timer)
 	_check(drops[0] > 0.9 and drops[0] < 1.2, "walking only runs the spawn clock (%.2f s in 1 s)" % drops[0])
@@ -667,7 +716,7 @@ func _test_sprint_noise() -> void:
 	director.active = false
 
 	# --- Enemies: an enemy 18 m behind, facing away, hears a sprint but not a walk ---
-	await _seconds(1.0)
+	await _seconds(ENEMY_SETTLE_SECONDS)
 	_set_enabled(enemy, true)
 	for sprint: bool in [false, true]:
 		_place_body(survivor, Vector3(6, 0.1, -16))
@@ -677,7 +726,7 @@ func _test_sprint_noise() -> void:
 		Input.action_press("move_forward")
 		if sprint:
 			Input.action_press("sprint")
-		await _seconds(0.75)
+		await _seconds(HEARING_SAMPLE_SECONDS)
 		_release_all()
 		var distance := enemy.global_position.distance_to(survivor.global_position)
 		var heard := enemy.state == Enemy.State.INVESTIGATE or enemy.state == Enemy.State.CHASE
@@ -758,17 +807,17 @@ func _test_gates() -> void:
 	var growls := [0]
 	sleeper.growled.connect(func() -> void: growls[0] += 1)
 	sleeper.hear_noise(sleeper.global_position, 60.0, survivor)
-	await _seconds(0.75)
+	await _seconds(DORMANT_OBSERVE_SECONDS)
 	_check(sleeper.state == Enemy.State.AMBUSH, "a dormant enemy ignores noise and a survivor standing next to it")
 	_check(growls[0] >= 1, "a dormant enemy growls now and then as a hint (%d)" % growls[0])
 	sleeper.hurtbox.take_hit(HitData.create(5.0, survivor))
-	var woke := await _wait_for(func() -> bool: return sleeper.state != Enemy.State.AMBUSH, 0.5)
+	var woke := await _wait_for(func() -> bool: return sleeper.state != Enemy.State.AMBUSH, REACT_TIMEOUT_SECONDS)
 	_check(woke, "shooting a dormant enemy wakes it (state %s)" % sleeper.get_state_name())
 	sleeper.queue_free()
 
 	# --- Loading: out of view, far enough, only when approaching ---
 	_place_body(survivor, Vector3(0, 0.1, -16))
-	await _seconds(1.5) # Let the camera catch up.
+	await _seconds(CAMERA_CATCH_UP_SECONDS) # Let the camera catch up.
 	var camera := root.get_camera_3d()
 	_check(camera != null, "the battlefield has an active camera")
 	_check(gate1.hidden_closets().size() == 2, "both closets of a gate are hidden from the approach side")
@@ -778,7 +827,7 @@ func _test_gates() -> void:
 			visible_loads.append([SightCheck.is_hidden(camera, e.global_position), not _camera_sees(camera, e.global_position),
 					e.global_position.distance_to(survivor.global_position) >= gate1.min_load_distance]))
 	gate1.active = true
-	var loaded := await _wait_for(func() -> bool: return gate1.state == Gate.State.LOADED, 2.0)
+	var loaded := await _wait_for(func() -> bool: return gate1.state == Gate.State.LOADED, GATE_LOAD_TIMEOUT_SECONDS)
 	_check(loaded, "a gate loads when the survivor comes within its load distance (%.0f m)" % gate1.flat_distance())
 	_check(gate1.enemies.size() == 2, "a gate loads the planned number of enemies, up to its closets (%d of 3)" % gate1.enemies.size())
 	_check(not visible_loads.is_empty() and visible_loads.all(func(r: Array) -> bool: return r[0]),
@@ -789,19 +838,19 @@ func _test_gates() -> void:
 	gate1.active = false
 	_place_body(survivor, _approach(gate1, -21.5)) # Beyond the gate, looking back at its closets.
 	rig_face(field, PI)
-	await _seconds(1.0)
+	await _seconds(CAMERA_TURN_SECONDS)
 	_check(gate1.hidden_closets().is_empty(), "closets the camera can see are never used")
 	rig_face(field, 0.0)
-	await _seconds(1.0)
+	await _seconds(CAMERA_TURN_SECONDS)
 	gate1.active = true
 
 	# --- Nothing attacks before the strike trigger ---
 	_place_body(survivor, Vector3(0, 0.1, -16))
-	await _seconds(2.0)
+	await _seconds(GATE_WATCH_SECONDS)
 	_check(gate1.state == Gate.State.LOADED and gate1.enemies.all(func(e: Enemy) -> bool: return e.state == Enemy.State.AMBUSH),
 			"enemies stay dormant while the survivor is far from the gate")
 	_place_body(survivor, _approach(gate1, gate1.strike_distance + 1.5))
-	await _seconds(1.5)
+	await _seconds(GATE_LOAD_WAIT_SECONDS)
 	_check(gate1.state == Gate.State.LOADED and gate1.enemies.all(func(e: Enemy) -> bool: return e.state == Enemy.State.AMBUSH),
 			"enemies stay dormant just outside the strike distance")
 	_check(is_equal_approx(survivor.health.current, survivor.health.max_health), "the survivor is untouched before the strike")
@@ -822,11 +871,11 @@ func _test_gates() -> void:
 	for e in ambushers:
 		closest = minf(closest, e.global_position.distance_to(survivor.global_position))
 	_check(closest > ambushers[0].attack_range + 2.0, "no sprung enemy starts within striking range (%.1f m)" % closest)
-	var chasing := await _wait_for(func() -> bool: return ambushers.any(func(e: Enemy) -> bool: return e.state == Enemy.State.CHASE), 1.5)
+	var chasing := await _wait_for(func() -> bool: return ambushers.any(func(e: Enemy) -> bool: return e.state == Enemy.State.CHASE), SPRING_TIMEOUT_SECONDS)
 	_check(chasing, "sprung enemies chase after their short wake-up")
-	var winding := await _wait_for(func() -> bool: return ambushers.any(func(e: Enemy) -> bool: return e.state == Enemy.State.WINDUP), 10.0)
+	var winding := await _wait_for(func() -> bool: return ambushers.any(func(e: Enemy) -> bool: return e.state == Enemy.State.WINDUP), ATTACK_TIMEOUT_SECONDS)
 	_check(winding, "sprung enemies attack through the normal windup")
-	await _wait_for(func() -> bool: return ambushers.any(func(e: Enemy) -> bool: return e.state == Enemy.State.STRIKE), 2.0)
+	await _wait_for(func() -> bool: return ambushers.any(func(e: Enemy) -> bool: return e.state == Enemy.State.STRIKE), STRIKE_TIMEOUT_SECONDS)
 	var shortest := 99999.0
 	_check(ambushers.any(func(e: Enemy) -> bool: return _state_duration_ms(logs[e], Enemy.State.WINDUP, Enemy.State.STRIKE) > 0.0), "a gate enemy completes a windup into a strike")
 	for e in ambushers:
@@ -835,15 +884,15 @@ func _test_gates() -> void:
 			shortest = minf(shortest, ms)
 	_check(shortest >= ambushers[0].windup_time * 1000.0 * 0.85, "every gate strike has the full readable windup (%.0f ms)" % shortest)
 	_place_body(survivor, Vector3(0, 0.1, -10))
-	await _seconds(0.5)
+	await _seconds(SHORT_PAUSE_SECONDS)
 	_place_body(survivor, _approach(gate1, gate1.strike_distance - 1.0))
-	await _seconds(1.0)
+	await _seconds(GATE_REENTRY_SECONDS)
 	_check(strikes[0] == 1 and gate1.state == Gate.State.FIRED, "a gate that has fired never fires again")
 	_check(_gate_enemies("Gate1").size() == ambushers.size(), "a fired gate does not reload")
 	survivor.health.invulnerable = false
 	for node in get_nodes_in_group(Enemy.GROUP):
 		(node as Enemy).health.apply_damage(99999.0)
-	await _seconds(0.5)
+	await _seconds(SHORT_PAUSE_SECONDS)
 	survivor.respawn()
 
 	# --- No gates while relaxing or in a safe room ---
@@ -851,20 +900,20 @@ func _test_gates() -> void:
 	director.stress = 0.0
 	gate2.active = true
 	_place_body(survivor, _approach(gate2, 25.0))
-	await _seconds(1.5)
+	await _seconds(GATE_LOAD_WAIT_SECONDS)
 	_check(gate2.state == Gate.State.IDLE and gate2.enemies.is_empty(), "a gate does not load during RELAX")
 	_check(director.request_gate_enemies(gate2) == 0, "the director sends no gate enemies during RELAX")
 	director._set_phase(Director.Phase.BUILD_UP)
 	director.enter_safe_room()
 	gate3.active = true
 	_place_body(survivor, _approach(gate3, 25.0))
-	await _seconds(1.5)
+	await _seconds(GATE_LOAD_WAIT_SECONDS)
 	_check(director.phase == Director.Phase.SAFE and gate3.state == Gate.State.IDLE and gate3.enemies.is_empty(),
 			"a gate does not load while the director is in a safe room")
 	_check(director.request_gate_enemies(gate3) == 0, "the director sends no gate enemies in a safe room")
 	director.exit_safe_room()
 	director._set_phase(Director.Phase.BUILD_UP)
-	var loaded_again := await _wait_for(func() -> bool: return gate3.state == Gate.State.LOADED, 2.0)
+	var loaded_again := await _wait_for(func() -> bool: return gate3.state == Gate.State.LOADED, GATE_LOAD_TIMEOUT_SECONDS)
 	_check(loaded_again, "the gate loads once pacing allows it again")
 	# Loaded, then the pacing turns to RELAX before the strike: the gate stands down.
 	var waiting: Array[Enemy] = gate3.enemies.duplicate()
@@ -881,7 +930,7 @@ func _test_gates() -> void:
 	director._set_phase(Director.Phase.BUILD_UP)
 	gate2.state = Gate.State.IDLE
 	_place_body(survivor, _approach(gate2, 25.0))
-	var loaded2 := await _wait_for(func() -> bool: return gate2.state == Gate.State.LOADED, 2.0)
+	var loaded2 := await _wait_for(func() -> bool: return gate2.state == Gate.State.LOADED, GATE_LOAD_TIMEOUT_SECONDS)
 	_check(loaded2, "gate 2 loads on approach")
 	var sleepers: Array[Enemy] = gate2.enemies.duplicate()
 	_place_body(survivor, _approach(gate2, gate2.unload_distance + 5.0))
@@ -890,7 +939,7 @@ func _test_gates() -> void:
 	await _seconds(SETTLE_SECONDS)
 	_check(sleepers.all(func(e: Variant) -> bool: return not is_instance_valid(e)), "dormant enemies are removed when the survivor backtracks")
 	_place_body(survivor, _approach(gate2, 25.0))
-	var reloaded := await _wait_for(func() -> bool: return gate2.state == Gate.State.LOADED, 2.0)
+	var reloaded := await _wait_for(func() -> bool: return gate2.state == Gate.State.LOADED, GATE_LOAD_TIMEOUT_SECONDS)
 	_check(reloaded, "an unloaded gate loads again on the next approach")
 	gate2._free_enemies()
 	gate2.state = Gate.State.STOOD_DOWN
