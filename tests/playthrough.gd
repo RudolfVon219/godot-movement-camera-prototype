@@ -774,11 +774,7 @@ func _bot_breathes() -> bool:
 
 ## No living, awake enemy within CALM_RADIUS.
 func _calm() -> bool:
-	for n in get_nodes_in_group(Enemy.GROUP):
-		var e := n as Enemy
-		if not e.is_dead() and e.state != Enemy.State.AMBUSH and e.global_position.distance_to(survivor.global_position) < CALM_RADIUS:
-			return false
-	return true
+	return not Enemy.any_alive_within(self, survivor.global_position, CALM_RADIUS, false)
 
 
 func _near_goal() -> bool:
