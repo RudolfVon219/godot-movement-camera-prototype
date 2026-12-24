@@ -68,14 +68,14 @@ godot --path . --windowed --resolution 1280x720 --audio-driver Dummy
 godot --path . --windowed --resolution 1280x720 --audio-driver Dummy --scene res://scenes/battlefield.tscn
 ```
 
-Ready when the recorded Godot pid is alive, a window titled `Godot Movement and Camera Prototype (DEBUG)` is mapped, **and** the Godot splash has finished. The engine banner and even the window title appear before the level and HUD are on screen. The helper waits for the title, then sleeps 3 seconds for the splash. The helper records that pid in `$VERIFY_SCRATCH_DIR/pids` and copies the rendered log to `$VERIFY_EVIDENCE_DIR/rendered.log`. This VM has no ALSA card; without `--audio-driver Dummy`, Godot prints ALSA `ERROR` lines and falls back to the dummy driver. That fallback does not block the game window. Compatibility rendering on this VM uses Mesa llvmpipe.
+Ready when the recorded pid is alive, `/proc/<pid>/cmdline` is Godot, a window titled `Godot Movement and Camera Prototype (DEBUG)` is mapped, **and** the Godot splash has finished. The helper `exec`s Godot so the recorded pid is the Godot process, not a wrapper subshell. The engine banner and even the window title appear before the level and HUD are on screen. With `xdotool` present, the helper waits for the title, then sleeps 3 seconds for the splash. If `xdotool` is missing, the helper prints a warning and falls back to the engine banner plus a short wait; that fallback does **not** confirm a mapped window. The helper records the Godot pid in `$VERIFY_SCRATCH_DIR/pids` and copies the rendered log to `$VERIFY_EVIDENCE_DIR/rendered.log`. If the window wait times out, the helper kills that recorded Godot pid before exiting. This VM has no ALSA card; without `--audio-driver Dummy`, Godot prints ALSA `ERROR` lines and falls back to the dummy driver. That fallback does not block the game window. Compatibility rendering on this VM uses Mesa llvmpipe.
 
 Teardown: run **Cleanup**. Headless import leaves no process. Rendered launch leaves the pid the helper recorded.
 
 Isolation / parallel runs:
 
-- Two verification runs are safe only with different `VERIFY_RUN_ID` values **and** different checkouts. `tests/run_godot_test.sh` writes `smoke_test.log` (and sibling `*.log` files) into the checkout root, so two drives of the same harness in one checkout overwrite each other.
-- `.godot/` is a shared import cache. Do not import and drive the same checkout from two agents at once.
+- Concurrent runs need **separate checkouts**. Different `VERIFY_RUN_ID` values isolate scratch and evidence directories only. They do not isolate a shared checkout: `tests/run_godot_test.sh` writes `smoke_test.log` (and sibling `*.log` files) into the checkout root, so two drives of the same harness in one checkout overwrite each other.
+- `.godot/` is a shared import cache in that checkout. Do not import and drive the same checkout from two agents at once, even with different `VERIFY_RUN_ID` values.
 - `tests/check_playthrough.sh` already runs 32 playthroughs, 8 at a time, inside one checkout. That internal parallelism is supported. Do not start a second `check_playthrough.sh` beside it.
 - Playthrough RESULT lines are repeatable for the same flags, including when many runs share the CPU, because `tests/playthrough.gd` turns off async navigation iterations.
 - A rendered window owns the display. Do not start a second rendered instance on the same `DISPLAY`.
@@ -97,7 +97,7 @@ It must print `DOCTOR PASSED`. It checks, without importing or running tests:
 - `tests/run_godot_test.sh` and `tests/check_playthrough.sh` are executable
 - `python3` exists (`tests/check_playthrough.sh` parses `RESULT` JSON with it)
 - After launch, `.godot/` is present
-- Any pid this run recorded is still alive
+- Any pid this run recorded is still alive and `/proc/<pid>/cmdline` is Godot
 
 If doctor fails, do not drive. Fix the missing binary, version, or checkout, then launch again.
 
@@ -115,7 +115,7 @@ Doctor must have passed and launch must have imported the project. Drive with th
 | Director levers on the battlefield | `verify.sh drive director` | Struggling lowers the level, cruising raises it, spawn/gate/brute levers move |
 | Bot profile tables | `verify.sh drive profile` | `novice\|casual\|competent\|skilled` ranges |
 | Route helpers | `verify.sh drive route` | Playthrough waypoint skip / dodge-side helpers |
-| Full CI suite | `verify.sh drive ci` | Every check in `.github/workflows/smoke-test.yml` |
+| Full CI suite | `verify.sh drive ci` | Every check in `.github/workflows/smoke-test.yml`. Static greps in `verify.sh` are coupled to that workflow and fail if a pattern drifts. |
 
 Raw harness commands (same binaries CI uses):
 
@@ -128,7 +128,7 @@ tests/run_godot_test.sh director_test.gd
 tests/run_godot_test.sh breathing_test.gd
 tests/run_godot_test.sh route_test.gd
 tests/check_playthrough.sh godot
-godot --headless --path . --fixed-fps 60 --script res://tests/playthrough.gd -- --scenario=walk --seed=1 --gateroute
+godot --headless --path . --fixed-fps 60 --script res://tests/playthrough.gd -- --scenario=walk --seed=1 --gateroute --duration=12
 ```
 
 `tests/run_godot_test.sh` fails if Godot exits non-zero, if the log has a `SCRIPT ERROR` or `ERROR:` line, or if the test does not print `ALL CHECKS PASSED`. `tests/check_playthrough.sh` prints `ALL PLAYTHROUGH CHECKS PASSED`.
@@ -163,7 +163,7 @@ Proof standards:
 - Exercise the real player path: Input Map actions, scene load, HUD text, `RESULT` fields. Do not treat an internal setter as proof that Tab, B, C, or mouse wheel works.
 - Capture the action and the resulting state. Example: smoke log line `toggle_profile switches to the light profile` plus `light walks faster than heavy`. Example: breathing log line `holding breathe past the wind-in gives health back`. Example: playthrough `RESULT` with `scenario`, `seed`, `end_time`, `hits`, `dodges`, `safe_time`.
 - Count `PASS` lines. A drive with any `FAIL` line is a failed proof even if a later line looks healthy.
-- Rendered proof, when a display is available: keep `$VERIFY_EVIDENCE_DIR/rendered.log` and capture the mapped game window (title `Godot Movement and Camera Prototype (DEBUG)`) to `$VERIFY_EVIDENCE_DIR`. Wait until that title exists. The HUD help, profile, speed, and camera distance must be visible on the main scene. Headless harness proof is the required path on CI.
+- Rendered proof, when a display is available: keep `$VERIFY_EVIDENCE_DIR/rendered.log` and capture the mapped game window (title `Godot Movement and Camera Prototype (DEBUG)`) to `$VERIFY_EVIDENCE_DIR`. Wait until that title exists when `xdotool` is available. If `xdotool` is missing, do not treat the helper's banner fallback as proof that the window mapped. The HUD help, profile, speed, and camera distance must be visible on the main scene. Headless harness proof is the required path on CI.
 - After cleanup, confirm the evidence directory still exists and still contains the drive logs.
 
 List evidence:
@@ -182,13 +182,15 @@ Kill only processes this run started. Never kill by process name (`godot`, `Godo
 
 Cleanup:
 
-- Reads `$VERIFY_SCRATCH_DIR/pids` and kills those pids only
+- Reads `$VERIFY_SCRATCH_DIR/pids` and kills a recorded pid only when `/proc/<pid>/cmdline` is Godot
 - Removes harness logs the drive wrote into the checkout (`smoke_test.log`, `profile_test.log`, `difficulty_test.log`, `director_test.log`, `breathing_test.log`, `route_test.log`)
+- If a rendered log exists, copies `rendered.log` into `$VERIFY_EVIDENCE_DIR`, creating that directory if needed
 - Removes `$VERIFY_SCRATCH_DIR`
-- Leaves `$VERIFY_EVIDENCE_DIR` untouched
-- Prints `CLEANUP evidence retained at ...` and lists the surviving files
+- Retains `$VERIFY_EVIDENCE_DIR` when it exists
+- Prints `CLEANUP evidence retained at ...` and lists the surviving files, or `CLEANUP no evidence directory yet` on a fresh/pre-launch cleanup
+- Cleanup is idempotent: a missing evidence directory is not an error
 
-After cleanup, confirm:
+After a drive, confirm evidence survived:
 
 ```bash
 test -d "$VERIFY_EVIDENCE_DIR" && ls "$VERIFY_EVIDENCE_DIR"

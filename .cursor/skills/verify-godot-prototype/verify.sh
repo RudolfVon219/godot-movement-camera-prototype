@@ -67,9 +67,56 @@ record_pid() {
   printf '%s\n' "$pid" >> "$PID_FILE"
 }
 
-pid_alive() {
+pid_exists() {
   local pid="$1"
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# Read /proc/$pid/cmdline as NUL-delimited argv and require a Godot binary.
+# kill -0 alone is not enough: a reused PID after crash/exit must not be killed.
+pid_cmdline() {
+  local pid="$1"
+  [ -r "/proc/${pid}/cmdline" ] || return 1
+  tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null
+}
+
+pid_is_godot() {
+  local pid="$1" cmdline argv0 base
+  pid_exists "$pid" || return 1
+  cmdline="$(pid_cmdline "$pid" || true)"
+  [ -n "$cmdline" ] || return 1
+  argv0="${cmdline%% *}"
+  base="$(basename "$argv0")"
+  case "$base" in
+    godot|Godot|godot.*|Godot.*|Godot_v*) return 0 ;;
+  esac
+  case "$cmdline" in
+    *godot*|*Godot*) return 0 ;;
+  esac
+  return 1
+}
+
+pid_alive() {
+  pid_is_godot "$1"
+}
+
+kill_godot_pid() {
+  local pid="$1" i
+  if ! pid_is_godot "$pid"; then
+    if pid_exists "$pid"; then
+      echo "SKIP  pid $pid is alive but /proc/$pid/cmdline is not Godot; not killing"
+    fi
+    return 1
+  fi
+  kill "$pid" 2>/dev/null || true
+  for i in $(seq 1 20); do
+    pid_exists "$pid" || return 0
+    sleep 0.1
+  done
+  if pid_is_godot "$pid"; then
+    kill -9 "$pid" 2>/dev/null || true
+  fi
+  return 0
 }
 
 cmd_doctor() {
@@ -158,8 +205,11 @@ cmd_doctor() {
     local pid
     while IFS= read -r pid; do
       [ -z "$pid" ] && continue
-      if pid_alive "$pid"; then
-        echo "PASS  recorded pid $pid is alive"
+      if pid_is_godot "$pid"; then
+        echo "PASS  recorded pid $pid is alive and /proc/$pid/cmdline is Godot"
+      elif pid_exists "$pid"; then
+        echo "FAIL  recorded pid $pid is alive but is not Godot (possible PID reuse)"
+        fail=1
       else
         echo "FAIL  recorded pid $pid is not alive"
         fail=1
@@ -206,19 +256,24 @@ cmd_launch() {
     esac
     (
       cd "$ROOT"
-      "$bin" --path . --windowed --resolution 1280x720 --audio-driver Dummy "${scene_arg[@]}"
+      exec "$bin" --path . --windowed --resolution 1280x720 --audio-driver Dummy "${scene_arg[@]}"
     ) >"$RENDERED_LOG" 2>&1 &
     local pid=$!
     record_pid "$pid"
     cp "$RENDERED_LOG" "$EVIDENCE_DIR/rendered.log" 2>/dev/null || true
-    local i window_ready=0
+    local i window_ready=0 have_xdotool=0
+    if command -v xdotool >/dev/null 2>&1; then
+      have_xdotool=1
+    else
+      echo "WARNING  xdotool is unavailable; rendered readiness falls back to the engine banner plus a short wait. That fallback does not confirm a mapped window."
+    fi
     for i in $(seq 1 60); do
       if ! pid_alive "$pid"; then
         echo "rendered Godot exited early; log:" >&2
         cat "$RENDERED_LOG" >&2 || true
         die "rendered launch failed"
       fi
-      if command -v xdotool >/dev/null 2>&1; then
+      if [ "$have_xdotool" -eq 1 ]; then
         if xdotool search --name "Godot Movement and Camera Prototype" >/dev/null 2>&1; then
           window_ready=1
           break
@@ -240,12 +295,20 @@ cmd_launch() {
         die "rendered launch failed"
       fi
       cp "$RENDERED_LOG" "$EVIDENCE_DIR/rendered.log"
-      echo "READY  rendered Godot pid=$pid scene=$scene window='Godot Movement and Camera Prototype'"
-      echo "INFO  teardown: verify.sh cleanup (kills only recorded pids)"
+      if [ "$have_xdotool" -eq 1 ]; then
+        echo "READY  rendered Godot pid=$pid scene=$scene window='Godot Movement and Camera Prototype'"
+      else
+        echo "READY  rendered Godot pid=$pid scene=$scene (xdotool missing; window map not confirmed)"
+      fi
+      echo "INFO  teardown: verify.sh cleanup (kills only recorded Godot pids)"
       echo "INFO  screenshot only after the splash; a 1280x720 grab from 0,0 can miss the window"
       return 0
     fi
+    echo "rendered Godot pid=$pid started but the game window never appeared; log:" >&2
+    cat "$RENDERED_LOG" >&2 || true
+    kill_godot_pid "$pid" || true
     die "rendered Godot pid=$pid started but the game window never appeared"
+  else
     echo "INFO  headless drives are short-lived; each drive starts its own Godot process"
     echo "INFO  teardown: verify.sh cleanup"
   fi
@@ -338,16 +401,33 @@ cmd_drive() {
       (
         cd "$ROOT"
         set -euo pipefail
+        workflow=".github/workflows/smoke-test.yml"
+        [ -f "$workflow" ] || { echo "FAIL  missing $workflow"; exit 1; }
+        echo "INFO  static greps below are coupled to $workflow; each pattern must still appear verbatim in that workflow"
+        require_workflow_pattern() {
+          local pattern="$1"
+          if ! grep -Fq -- "$pattern" "$workflow"; then
+            echo "FAIL  static check drifted from $workflow: missing pattern $pattern"
+            exit 1
+          fi
+        }
+        # Coupled to smoke-test.yml step "Require uid= on every ext_resource"
+        require_workflow_pattern "grep -rnE '^\[ext_resource ' --include='*.tscn' --include='*.tres' scenes resources | grep -v ' uid=\"uid://'"
         if grep -rnE '^\[ext_resource ' --include='*.tscn' --include='*.tres' scenes resources | grep -v ' uid="uid://'; then
           echo "FAIL  ext_resource without uid="
           exit 1
         fi
         echo "PASS  every ext_resource has uid="
+        # Coupled to smoke-test.yml step "Smoke test places the player at markers"
+        require_workflow_pattern "grep -nE 'Vector3\\(-?[0-9.]+, 0\\.05, -?[0-9.]+\\)' tests/smoke_test.gd"
         if grep -nE 'Vector3\(-?[0-9.]+, 0\.05, -?[0-9.]+\)' tests/smoke_test.gd; then
           echo "FAIL  smoke_test.gd places the player with a Vector3 literal"
           exit 1
         fi
         echo "PASS  smoke_test.gd places the player at markers"
+        # Coupled to smoke-test.yml step "Smoke test waits are in seconds"
+        require_workflow_pattern "grep -nE '_frames\\([0-9]' tests/smoke_test.gd"
+        require_workflow_pattern "grep -nE '_seconds\\([0-9]|_wait_for\\(.*, *[0-9]' tests/smoke_test.gd"
         if grep -nE '_frames\([0-9]' tests/smoke_test.gd; then
           echo "FAIL  smoke_test.gd uses a raw frame count"
           exit 1
@@ -357,6 +437,10 @@ cmd_drive() {
           exit 1
         fi
         echo "PASS  smoke_test.gd waits are named seconds"
+        # Coupled to smoke-test.yml step "Battlefield smoke placements use named offsets"
+        require_workflow_pattern "grep -nE '_approach\\(' tests/smoke_test.gd | grep -v 'func _approach' | grep -E ',.*([^A-Za-z0-9_]|^)[0-9]'"
+        require_workflow_pattern "grep -nE '_ground_under\\([^)]*\\) \\+ Vector3\\(0, 0, -?[0-9]' tests/smoke_test.gd"
+        require_workflow_pattern "grep -nE 'safe_room_z \\+ [0-9]' tests/smoke_test.gd"
         if grep -nE '_approach\(' tests/smoke_test.gd | grep -v 'func _approach' | grep -E ',.*([^A-Za-z0-9_]|^)[0-9]'; then
           echo "FAIL  bare offset passed to _approach"
           exit 1
@@ -370,16 +454,21 @@ cmd_drive() {
           exit 1
         fi
         echo "PASS  battlefield smoke placements use named offsets"
+        # Coupled to smoke-test.yml step "HUD help is built from the Input Map"
+        require_workflow_pattern "grep -nwE 'WASD|Shift|Tab|Space|Esc' scenes/hud.tscn"
         if grep -nwE 'WASD|Shift|Tab|Space|Esc' scenes/hud.tscn; then
           echo "FAIL  HUD help is hardcoded in scenes/hud.tscn"
           exit 1
         fi
         echo "PASS  HUD help is built from the Input Map"
+        # Coupled to smoke-test.yml step "Grid line colour is derived"
+        require_workflow_pattern "grep -rn 'shader_parameter/line_color' scenes"
         if grep -rn 'shader_parameter/line_color' scenes; then
           echo "FAIL  grid line colour is hardcoded"
           exit 1
         fi
         echo "PASS  grid line colour is derived"
+        echo "PASS  static greps still match $workflow verbatim"
       ) 2>&1 | tee "$EVIDENCE_DIR/ci-static.log"
       echo "DRIVE PASSED ci"
       ;;
@@ -404,17 +493,11 @@ cmd_cleanup() {
   if [ -f "$PID_FILE" ]; then
     while IFS= read -r pid; do
       [ -z "$pid" ] && continue
-      if pid_alive "$pid"; then
-        kill "$pid" 2>/dev/null || true
-        local i
-        for i in $(seq 1 20); do
-          pid_alive "$pid" || break
-          sleep 0.1
-        done
-        if pid_alive "$pid"; then
-          kill -9 "$pid" 2>/dev/null || true
-        fi
-        echo "CLEANUP killed recorded pid $pid"
+      if pid_is_godot "$pid"; then
+        kill_godot_pid "$pid" || true
+        echo "CLEANUP killed recorded Godot pid $pid"
+      elif pid_exists "$pid"; then
+        echo "CLEANUP skipped pid $pid: alive but /proc/$pid/cmdline is not Godot"
       else
         echo "CLEANUP recorded pid $pid already exited"
       fi
@@ -447,8 +530,7 @@ cmd_cleanup() {
     echo "CLEANUP evidence retained at $EVIDENCE_DIR"
     ls -la "$EVIDENCE_DIR"
   else
-    echo "CLEANUP WARNING evidence directory missing: $EVIDENCE_DIR"
-    return 1
+    echo "CLEANUP no evidence directory yet: $EVIDENCE_DIR"
   fi
 }
 
