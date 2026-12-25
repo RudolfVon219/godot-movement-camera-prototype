@@ -27,8 +27,19 @@ ABLATES="${ABLATES:-none}"
 ABLATION_COUNTS="${ABLATION_COUNTS:-5 20 80}"
 ABLATION_MODES="${ABLATION_MODES:-enemy nav ally director noise collision}"
 SEED="${SEED:-1}"
+GODOT_TIMEOUT="${GODOT_TIMEOUT:-120}"
 
+cleanup_children() {
+  local pid
+  for pid in $(jobs -p); do
+    kill "$pid" 2>/dev/null || true
+  done
+}
+trap cleanup_children EXIT INT TERM
+
+rm -rf "$OUT_DIR/runs"
 mkdir -p "$OUT_DIR/runs"
+rm -f "$OUT_DIR/summary.json"
 
 sample_rss() {
   local pid="$1"
@@ -36,7 +47,7 @@ sample_rss() {
   : >"$out"
   while kill -0 "$pid" 2>/dev/null; do
     if [ -r "/proc/${pid}/status" ]; then
-      awk '/^VmRSS:|^VmHWM:/ {print}' "/proc/${pid}/status" >>"$out" || true
+      awk '/^VmRSS:|^VmHWM:/ {print}' "/proc/${pid}/status" >>"$out" 2>/dev/null || true
     fi
     sleep 0.05
   done
@@ -48,14 +59,24 @@ run_one() {
   local log="$OUT_DIR/runs/${stem}.log"
   local rsslog="$OUT_DIR/runs/${stem}.rss"
   local json="$OUT_DIR/runs/${stem}.json"
-  "$GODOT" --headless --path "$ROOT" --fixed-fps 60 --script res://tests/benchmarks/perf_scale_bench.gd -- \
+  timeout --signal=TERM --kill-after=5 "$GODOT_TIMEOUT" \
+    "$GODOT" --headless --path "$ROOT" --fixed-fps 60 --script res://tests/benchmarks/perf_scale_bench.gd -- \
     --enemies="$enemies" --warmup="$WARMUP" --frames="$FRAMES" --ablate="$ablate" --seed="$SEED" \
     >"$log" 2>&1 &
-  local pid=$!
-  sample_rss "$pid" "$rsslog" &
+  local timeout_pid=$!
+  local godot_pid=""
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    godot_pid="$(pgrep -P "$timeout_pid" | head -n 1 || true)"
+    if [ -n "$godot_pid" ]; then
+      break
+    fi
+    sleep 0.05
+  done
+  sample_rss "${godot_pid:-$timeout_pid}" "$rsslog" &
   local sampler=$!
   local status=0
-  wait "$pid" || status=$?
+  wait "$timeout_pid" || status=$?
   wait "$sampler" || true
   python3 - "$log" "$rsslog" "$json" "$status" "$enemies" "$ablate" "$repeat" <<'PY'
 import json, sys, re
@@ -97,15 +118,17 @@ with open(json_path, "w", encoding="utf-8") as f:
 if not payload["ok"]:
     sys.stderr.write("FAIL %s exit=%s errors=%s\n" % (json_path, status, errors[:5]))
     sys.exit(1)
-print("ok enemies=%s ablate=%s repeat=%s median_ms=%.3f p95=%.3f rss_kb=%s alive=%s" % (
+print("ok enemies=%s ablate=%s repeat=%s median_ms=%.3f p95=%.3f rss_kb=%s alive=%s phys_mon=%.3f nav_mon=%.3f proc_mon=%.3f" % (
     enemies, ablate, repeat,
     perf["frame_ms_median"], perf["frame_ms_p95"],
-    payload["peak_rss_kb"], perf["enemies_alive_after"]))
+    payload["peak_rss_kb"], perf["enemies_alive_after"],
+    perf["physics_monitor_ms_median"], perf["navigation_monitor_ms_median"],
+    perf["process_monitor_ms_median"]))
 PY
 }
 
 echo "godot=$("$GODOT" --version | head -n1)"
-echo "counts=$COUNTS repeats=$REPEATS warmup=$WARMUP frames=$FRAMES"
+echo "counts=$COUNTS repeats=$REPEATS warmup=$WARMUP frames=$FRAMES timeout=${GODOT_TIMEOUT}s"
 
 fail=0
 for enemies in $COUNTS; do
@@ -125,7 +148,7 @@ for enemies in $ABLATION_COUNTS; do
 done
 
 python3 - "$OUT_DIR" <<'PY'
-import json, os, sys, glob, statistics, math
+import json, os, sys, glob, statistics
 out = sys.argv[1]
 rows = []
 for path in sorted(glob.glob(os.path.join(out, "runs", "*.json"))):
@@ -152,6 +175,7 @@ for (enemies, ablate), items in sorted(groups.items()):
     static_peak = [r["perf"]["static_memory_peak_bytes"] for r in ok_items]
     phys = [r["perf"]["physics_monitor_ms_median"] for r in ok_items]
     nav = [r["perf"]["navigation_monitor_ms_median"] for r in ok_items]
+    proc = [r["perf"]["process_monitor_ms_median"] for r in ok_items]
     summary.append({
         "enemies": enemies,
         "ablate": ablate,
@@ -167,7 +191,11 @@ for (enemies, ablate), items in sorted(groups.items()):
         "orphan_nodes_mean": mean(orphans),
         "static_memory_peak_bytes_mean": mean(static_peak),
         "physics_monitor_ms_median_mean": mean(phys),
+        "physics_monitor_ms_median_values": phys,
         "navigation_monitor_ms_median_mean": mean(nav),
+        "navigation_monitor_ms_median_values": nav,
+        "process_monitor_ms_median_mean": mean(proc),
+        "process_monitor_ms_median_values": proc,
         "alive_after": [r["perf"]["enemies_alive_after"] for r in ok_items],
     })
 
@@ -177,6 +205,7 @@ payload = {
     "groups": summary,
     "notes": {
         "frame_ms": "wall-clock milliseconds between successive physics_frame signals under --fixed-fps 60",
+        "time_monitors": "Performance.TIME_* sampled after a 1.15 s settle; Godot updates those monitors about once per real second",
         "headless": "CPU sim/nav/physics only; no real GPU rendering",
         "ablate": "subsystem disabled after spawn; director is already inactive during the timed window so extra spawns do not change N",
     },

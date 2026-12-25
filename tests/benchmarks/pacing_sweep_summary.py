@@ -146,8 +146,9 @@ def cell_key(row: dict[str, Any]) -> tuple:
 
 
 def summarize_cell(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    n = len(rows)
-    results = [r["result"] for r in rows if r.get("result")]
+    ok_rows = [r for r in rows if r.get("ok") and r.get("result")]
+    n = len(ok_rows)
+    results = [r["result"] for r in ok_rows]
     arrived = [r for r in results if float(r.get("safe_time", -1)) > 0]
     wipes = [r for r in results if r.get("wipe")]
     downs = sum(int(r.get("downed_count", 0)) for r in results)
@@ -162,7 +163,8 @@ def summarize_cell(rows: list[dict[str, Any]]) -> dict[str, Any]:
     safe_times = [float(r["safe_time"]) for r in arrived]
     return {
         "n": n,
-        "ok": sum(1 for r in rows if r.get("ok")),
+        "ok": n,
+        "failed": len(rows) - n,
         "arrival_count": arrive_n,
         "arrival_rate": arrive_p,
         "arrival_rate_wilson95": [arrive_lo, arrive_hi],
@@ -180,7 +182,7 @@ def summarize_cell(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "bleed_out_scale": mean_ci([float(r["bleed_out_scale"]) for r in results]),
         "breath_rate": mean_ci([float(r["breath_rate"]) for r in results]),
         "breath_cap": mean_ci([float(r["breath_cap"]) for r in results]),
-        "wall_s": mean_ci([float(r["wall_s"]) for r in rows]),
+        "wall_s": mean_ci([float(r["wall_s"]) for r in ok_rows]),
         "stall_breakdown": dict(sorted(stalls.items())),
         "hits": mean_ci([float(r["hits"]) for r in results]),
         "downs": mean_ci([float(r["downed_count"]) for r in results]),
@@ -188,8 +190,8 @@ def summarize_cell(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def paired_adaptive(on_rows: list[dict[str, Any]], off_rows: list[dict[str, Any]]) -> dict[str, Any]:
-    on_by_seed = {int(r["seed"]): r["result"] for r in on_rows if r.get("result")}
-    off_by_seed = {int(r["seed"]): r["result"] for r in off_rows if r.get("result")}
+    on_by_seed = {int(r["seed"]): r["result"] for r in on_rows if r.get("ok") and r.get("result")}
+    off_by_seed = {int(r["seed"]): r["result"] for r in off_rows if r.get("ok") and r.get("result")}
     seeds = sorted(set(on_by_seed) & set(off_by_seed))
     metrics = [
         "safe_time",
@@ -320,8 +322,13 @@ def main() -> int:
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
         f.write("\n")
-    print("wrote %s (%d rows, %d cells, %d paired blocks)" % (
-        out_path, payload["n_rows"], len(summary_cells), len(paired)))
+    print("wrote %s (%d rows, %d ok, %d cells, %d paired blocks)" % (
+        out_path, payload["n_rows"], payload["n_ok"], len(summary_cells), len(paired)))
+    if payload["n_ok"] < payload["n_rows"]:
+        failed = payload["n_rows"] - payload["n_ok"]
+        print("FAILED ROWS: %d of %d runs were not ok; summaries used only ok rows" % (
+            failed, payload["n_rows"]), file=sys.stderr)
+        return 1
     return 0
 
 

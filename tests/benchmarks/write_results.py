@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""Build tests/benchmarks/results.json and RESULTS.md from sweep outputs."""
+"""Build lean tests/benchmarks/results.json and RESULTS.md from sweep outputs."""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
 from typing import Any
+
+
+PACING_MEASURED_SHA = "d3bb621d9d6c039878a81707b6fd482068d29610"
+PACING_MEASURED_NOTE = (
+    "The committed 1,280-run pacing sweep was measured on d3bb621, which predates "
+    "PR #41 merged as 730b74f (director.gd, ally_fighter.gd, and player_performance.gd)."
+)
 
 
 def sh(cmd: list[str]) -> str:
@@ -16,6 +25,63 @@ def sh(cmd: list[str]) -> str:
         return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
     except Exception as exc:  # noqa: BLE001
         return "unavailable (%s)" % exc
+
+
+def resolve_godot() -> str:
+    env = os.environ.get("GODOT")
+    if env:
+        return env
+    found = shutil.which("godot")
+    if found:
+        return found
+    return os.path.expanduser("~/bin/godot")
+
+
+def lscpu_field(lscpu_text: str, label: str) -> str:
+    prefix = label + ":"
+    for line in lscpu_text.splitlines():
+        if line.startswith(prefix):
+            return line.split(":", 1)[1].strip()
+    return ""
+
+
+def detect_gpu() -> str:
+    nvidia = shutil.which("nvidia-smi")
+    if nvidia:
+        listing = sh([nvidia, "-L"])
+        if listing and not listing.startswith("unavailable"):
+            return listing
+    return "none visible (no nvidia-smi); headless Godot Compatibility / Mesa path"
+
+
+def detect_hardware() -> dict[str, Any]:
+    lscpu_text = sh(["lscpu"])
+    meminfo = sh(["awk", "/MemTotal|MemAvailable/", "/proc/meminfo"])
+    model = lscpu_field(lscpu_text, "Model name") or platform.processor() or platform.machine()
+    hypervisor = lscpu_field(lscpu_text, "Hypervisor vendor")
+    cores = lscpu_field(lscpu_text, "CPU(s)") or str(os.cpu_count() or "")
+    mem_total = ""
+    for line in meminfo.splitlines():
+        if line.startswith("MemTotal:"):
+            mem_total = line.split(":", 1)[1].strip()
+            break
+    summary_bits = [model]
+    if cores:
+        summary_bits.append("%s CPUs" % cores)
+    if hypervisor:
+        summary_bits.append("%s guest" % hypervisor)
+    if mem_total:
+        summary_bits.append("MemTotal %s" % mem_total)
+    return {
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "processor": model,
+        "cpu_count": os.cpu_count(),
+        "cpu_summary": ", ".join(summary_bits),
+        "lscpu": lscpu_text,
+        "meminfo": meminfo,
+        "gpu": detect_gpu(),
+    }
 
 
 def fmt(x: Any, digits: int = 3) -> str:
@@ -38,66 +104,33 @@ def ci_pair(pair: list[Any], digits: int = 3) -> str:
     return "[%s, %s]" % (fmt(pair[0], digits), fmt(pair[1], digits))
 
 
-def compact_pacing_rows(index_path: str) -> list[dict[str, Any]]:
-    rows = []
-    with open(index_path, encoding="utf-8") as f:
-        for line in f:
-            raw = json.loads(line)
-            r = raw.get("result") or {}
-            rows.append({
-                "profile": raw["profile"],
-                "adaptive": raw["adaptive"],
-                "seed": raw["seed"],
-                "duration": raw["duration"],
-                "wall_s": raw["wall_s"],
-                "ok": raw["ok"],
-                "safe_time": r.get("safe_time"),
-                "hits": r.get("hits"),
-                "downed_count": r.get("downed_count"),
-                "wipe": r.get("wipe"),
-                "ended_downed": r.get("ended_downed"),
-                "final_z": r.get("final_z"),
-                "difficulty_final": r.get("difficulty_final"),
-                "difficulty_mean": r.get("difficulty_mean"),
-                "relax_scale": r.get("relax_scale"),
-                "bleed_out_scale": r.get("bleed_out_scale"),
-                "breath_rate": r.get("breath_rate"),
-                "breath_cap": r.get("breath_cap"),
-                "gate_states": r.get("gate_states"),
-                "end_time": r.get("end_time"),
-                "nav_iterations": r.get("nav_iterations"),
-            })
-    return rows
+def load_json(path: str) -> Any:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
 
 
-def compact_perf_rows(perf_dir: str) -> list[dict[str, Any]]:
-    rows = []
-    runs = os.path.join(perf_dir, "runs")
-    if not os.path.isdir(runs):
-        return rows
-    for name in sorted(os.listdir(runs)):
-        if not name.endswith(".json"):
-            continue
-        raw = json.load(open(os.path.join(runs, name), encoding="utf-8"))
-        p = raw.get("perf") or {}
-        rows.append({
-            "enemies": raw.get("enemies"),
-            "ablate": raw.get("ablate"),
-            "repeat": raw.get("repeat"),
-            "ok": raw.get("ok"),
-            "peak_rss_kb": raw.get("peak_rss_kb"),
-            "frame_ms_median": p.get("frame_ms_median"),
-            "frame_ms_p95": p.get("frame_ms_p95"),
-            "frame_ms_p99": p.get("frame_ms_p99"),
-            "frame_ms_max": p.get("frame_ms_max"),
-            "wall_ms": p.get("wall_ms"),
-            "enemies_alive_after": p.get("enemies_alive_after"),
-            "object_orphan_node_count": p.get("object_orphan_node_count"),
-            "static_memory_peak_bytes": p.get("static_memory_peak_bytes"),
-            "physics_3d_collision_pairs": p.get("physics_3d_collision_pairs"),
-            "navigation_agent_count": p.get("navigation_agent_count"),
-        })
-    return rows
+def load_pacing(pacing_dir: str, existing_results: str) -> dict[str, Any]:
+    summary = os.path.join(pacing_dir, "summary.json")
+    if os.path.isfile(summary):
+        return load_json(summary)
+    if os.path.isfile(existing_results):
+        prev = load_json(existing_results)
+        if prev.get("pacing"):
+            return prev["pacing"]
+    raise FileNotFoundError("no pacing summary at %s or in %s" % (summary, existing_results))
+
+
+def load_determinism(pacing_dir: str, existing_results: str) -> dict[str, Any] | None:
+    det_path = os.path.join(pacing_dir, "determinism/run1.json")
+    det2_path = os.path.join(pacing_dir, "determinism/run2.json")
+    if os.path.isfile(det_path) and os.path.isfile(det2_path):
+        a = open(det_path, encoding="utf-8").read()
+        b = open(det2_path, encoding="utf-8").read()
+        return {"match": a == b, "run1": json.loads(a), "run2": json.loads(b)}
+    if os.path.isfile(existing_results):
+        prev = load_json(existing_results)
+        return prev.get("determinism")
+    return None
 
 
 def write_markdown(path: str, payload: dict[str, Any]) -> None:
@@ -120,9 +153,13 @@ def write_markdown(path: str, payload: dict[str, Any]) -> None:
     a("  `scenes/battlefield.tscn` with a held alive-enemy count. Headless Godot on this VM")
     a("  measures **CPU simulation, navigation, and physics only**.")
     a("- These headless numbers do **not** measure GPU rendering, swapchain present,")
-    a("  or a discrete GPU such as an RTX 5090. Render budgets on that hardware will differ.")
-    a("- Godot `Performance.TIME_*` monitors stayed `0.0` in this headless build, so frame")
-    a("  cost is the wall-clock interval, not those monitors.")
+    a("  or a discrete GPU. Render budgets on discrete GPU hardware will differ.")
+    a("- Godot `Performance.TIME_*` monitors update about once per real second. The perf")
+    a("  bench waits 1.15 s after the timed window, then samples those monitors.")
+    a("- Wall-clock physics-frame intervals remain the scaling metric. After settling,")
+    a("  `TIME_PHYSICS_PROCESS` on this headless `--fixed-fps 60` build reads several")
+    a("  milliseconds even when the wall-clock median is under 1 ms, so the two series")
+    a("  are reported separately and are not interchangeable.")
     a("")
     a("## Environment")
     a("")
@@ -130,14 +167,16 @@ def write_markdown(path: str, payload: dict[str, Any]) -> None:
     a("| --- | --- |")
     a("| Gameplay baseline SHA | `%s` |" % payload.get("baseline_sha", ""))
     a("| Measurement git SHA | `%s` |" % payload.get("repo_sha", ""))
+    a("| Pacing sweep measured on | `%s` |" % payload.get("pacing_measured_sha", ""))
     a("| Godot | `%s` |" % payload.get("godot_version", ""))
     a("| Python | `%s` |" % payload.get("python_version", ""))
     a("| CPU count | %s |" % hw.get("cpu_count"))
+    a("| CPU | %s |" % hw.get("cpu_summary"))
     a("| Platform | `%s` |" % hw.get("platform"))
     a("| GPU | %s |" % hw.get("gpu"))
     a("| Generated (UTC) | %s |" % payload.get("generated_at_utc"))
     a("")
-    a("CPU model from `lscpu`: Intel Xeon, 4 cores, KVM guest. MemTotal ≈ 16 GiB.")
+    a(payload.get("pacing_measured_note", PACING_MEASURED_NOTE))
     a("")
     a("## Commands")
     a("")
@@ -149,7 +188,7 @@ def write_markdown(path: str, payload: dict[str, Any]) -> None:
     a("  tests/benchmarks/run_pacing_sweep.sh")
     a("python3 tests/benchmarks/pacing_sweep_summary.py tests/benchmarks/out/pacing")
     a("tests/benchmarks/run_perf_scale.sh")
-    a("python3 tests/benchmarks/write_results.py")
+    a("python3 tests/benchmarks/write_results.py --baseline-sha %s" % payload.get("pacing_measured_sha", ""))
     a("```")
     a("")
     a("Pacing harness flags: `--fixed-fps 60`, async navigation disabled inside")
@@ -257,12 +296,13 @@ def write_markdown(path: str, payload: dict[str, Any]) -> None:
     a("3 repeats, 60 warm-up frames discarded, 180 measured frames, `--fixed-fps 60`.")
     a("Director spawning and gates were disabled so N stayed at the requested alive count.")
     a("Survivor/allies/enemies were invulnerable so combat attrition did not change N.")
+    a("`Performance.TIME_*` values below are milliseconds, sampled after the 1.15 s settle.")
     a("")
-    a("| Alive enemies | Repeat medians (ms) | Mean of medians | Mean p95 | Mean p99 | Mean max | Peak RSS kB | Static peak MB | Orphans |")
-    a("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    a("| Alive enemies | Repeat medians (ms) | Mean of medians | Mean p95 | Mean p99 | Mean max | Peak RSS kB | Static peak MB | Orphans | TIME_PHYSICS ms | TIME_NAV ms | TIME_PROCESS ms |")
+    a("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     none_groups = [g for g in perf["groups"] if g["ablate"] == "none"]
     for g in none_groups:
-        a("| %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+        a("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             g["enemies"],
             ", ".join(fmt(v, 3) for v in g["frame_ms_median_values"]),
             fmt(g["frame_ms_median_mean"], 3),
@@ -272,6 +312,9 @@ def write_markdown(path: str, payload: dict[str, Any]) -> None:
             fmt(g["peak_rss_kb_mean"], 0),
             fmt((g["static_memory_peak_bytes_mean"] or 0) / 1e6, 2),
             fmt(g["orphan_nodes_mean"], 1),
+            fmt(g.get("physics_monitor_ms_median_mean"), 3),
+            fmt(g.get("navigation_monitor_ms_median_mean"), 3),
+            fmt(g.get("process_monitor_ms_median_mean"), 3),
         ))
     a("")
     a("### Subsystem ablation (mean of median frame ms)")
@@ -298,11 +341,12 @@ def write_markdown(path: str, payload: dict[str, Any]) -> None:
     a("- Playthrough bots are not human players. Profiles change reaction, hesitation, and breathing;")
     a("  they do not capture every real input pattern.")
     a("- Arrival is a route-clear flag, not a fun or fairness score.")
-    a("- Parallel pacing workers share 4 CPUs. RESULT identity is seed-deterministic; wall times are not.")
-    a("- Perf repeats at N=5 and collision-off N=80 showed visible run-to-run spread; those cells")
-    a("  should be read from the repeat list, not a single mean.")
-    a("- RSS stayed near 119 MB across N; Godot process overhead dominates enemy mesh/static growth.")
-    a("- No GPU present. Compatibility/headless CPU times are not a frame-budget for a rendered client.")
+    a("- Parallel pacing workers share the host CPU count recorded above. RESULT identity is")
+    a("  seed-deterministic; wall times are not.")
+    a("- Perf repeats can show run-to-run spread; those cells should be read from the repeat list.")
+    a("- RSS is dominated by the Godot process; static memory grows with enemy count.")
+    a("- No discrete GPU is required for these headless CPU times; they are not a rendered-client budget.")
+    a("- `results.json` stores aggregated pacing/perf summaries only, not the 1,280 raw playthrough rows.")
     a("")
     a("## Errors encountered and corrected")
     a("")
@@ -315,6 +359,8 @@ def write_markdown(path: str, payload: dict[str, Any]) -> None:
     a("4. First perf run logged `ERROR: Condition \"!is_inside_tree()\"` by reading `SafeRoom.global_position`")
     a("   in `_initialize` before the node entered the tree. Fix: `await physics_frame` after `add_child`.")
     a("5. `/usr/bin/time` is absent on this VM; wall timing uses `date +%s.%N` instead.")
+    a("6. `Performance.TIME_*` was sampled during the sub-second measure window, before Godot's")
+    a("   once-per-second monitor refresh, so every group recorded 0.0. Fix: sample after the 1.15 s settle.")
     a("")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -381,8 +427,7 @@ def takeaways(pacing: dict[str, Any], perf: dict[str, Any]) -> str:
         "and 80 enemies still sit near %s ms, far below a 16.7 ms / 60 Hz budget **on this CPU sim**. "
         "No super-linear cliff appeared through N=80. Turning enemy physics/AI off at N=80 drops the "
         "median from %s ms to %s ms, so **Enemy `_physics_process` dominates**. Ally, noise, and "
-        "nav-agent process toggles move the median much less. RSS stays ~119 MB; static memory "
-        "rises from ~32.8 MB to ~35.9 MB."
+        "nav-agent process toggles move the median much less."
         % (fmt(none[5]["frame_ms_median_mean"], 3),
            fmt(none[20]["frame_ms_median_mean"], 3),
            fmt(none[40]["frame_ms_median_mean"], 3),
@@ -395,40 +440,33 @@ def takeaways(pacing: dict[str, Any], perf: dict[str, Any]) -> str:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--baseline-sha", default="", help="Gameplay baseline SHA recorded in the report")
+    parser.add_argument("--pacing-measured-sha", default=PACING_MEASURED_SHA)
+    args = parser.parse_args()
+
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
     pacing_dir = os.path.join(root, "tests/benchmarks/out/pacing")
     perf_dir = os.path.join(root, "tests/benchmarks/out/perf")
-    pacing_summary = os.path.join(pacing_dir, "summary.json")
     perf_summary = os.path.join(perf_dir, "summary.json")
-    det_path = os.path.join(pacing_dir, "determinism/run1.json")
-    det2_path = os.path.join(pacing_dir, "determinism/run2.json")
     json_path = os.path.join(root, "tests/benchmarks/results.json")
     md_path = os.path.join(root, "tests/benchmarks/RESULTS.md")
 
-    pacing = json.load(open(pacing_summary, encoding="utf-8"))
-    perf = json.load(open(perf_summary, encoding="utf-8"))
-    det = None
-    if os.path.isfile(det_path) and os.path.isfile(det2_path):
-        a = open(det_path, encoding="utf-8").read()
-        b = open(det2_path, encoding="utf-8").read()
-        det = {"match": a == b, "run1": json.loads(a), "run2": json.loads(b)}
-
-    godot = os.environ.get("GODOT", os.path.expanduser("~/bin/godot"))
+    repo_sha = sh(["git", "-C", root, "rev-parse", "HEAD"])
+    baseline_sha = args.baseline_sha or repo_sha
+    pacing = load_pacing(pacing_dir, json_path)
+    perf = load_json(perf_summary)
+    det = load_determinism(pacing_dir, json_path)
+    godot = resolve_godot()
     payload = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "baseline_sha": "d3bb621d9d6c039878a81707b6fd482068d29610",
-        "repo_sha": sh(["git", "-C", root, "rev-parse", "HEAD"]),
+        "baseline_sha": baseline_sha,
+        "repo_sha": repo_sha,
+        "pacing_measured_sha": args.pacing_measured_sha,
+        "pacing_measured_note": PACING_MEASURED_NOTE,
         "godot_version": sh([godot, "--version"]),
         "python_version": sys.version.split()[0],
-        "hardware": {
-            "platform": platform.platform(),
-            "machine": platform.machine(),
-            "processor": platform.processor() or "Intel Xeon (KVM)",
-            "cpu_count": os.cpu_count(),
-            "lscpu": sh(["lscpu"]),
-            "meminfo": sh(["awk", "/MemTotal|MemAvailable/", "/proc/meminfo"]),
-            "gpu": "none visible (no nvidia-smi); headless Godot Compatibility / Mesa path",
-        },
+        "hardware": detect_hardware(),
         "commands": {
             "pacing": "JOBS=4 SEEDS=1..80 DURATIONS='180 110' PROFILES='novice casual competent skilled' ADAPTIVES='on off' tests/benchmarks/run_pacing_sweep.sh",
             "determinism": "tests/benchmarks/run_pacing_sweep.sh --determinism",
@@ -442,9 +480,7 @@ def main() -> int:
         },
         "determinism": det,
         "pacing": pacing,
-        "pacing_runs": compact_pacing_rows(os.path.join(pacing_dir, "index.jsonl")),
         "perf": perf,
-        "perf_runs": compact_perf_rows(perf_dir),
         "methodology": {
             "pacing_n_per_cell": 80,
             "seeds": "1..80",
@@ -457,8 +493,10 @@ def main() -> int:
             "perf_repeats": 3,
             "perf_warmup_frames": 60,
             "perf_measure_frames": 180,
+            "time_monitors": "sampled after 1.15 s settle because Godot updates TIME_* about once per real second",
             "what_headless_measures": "CPU simulation, navigation, physics",
             "what_headless_does_not_measure": "GPU rendering, discrete GPU frame budgets",
+            "results_json_contents": "aggregated pacing summaries, determinism check, perf summaries/ablations, metadata",
         },
     }
     payload["takeaways_md"] = takeaways(pacing, perf)

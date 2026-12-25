@@ -31,8 +31,20 @@ DURATIONS="${DURATIONS:-180 110}"
 SCENARIO="${SCENARIO:-walk}"
 JOBS="${JOBS:-$(nproc)}"
 GATERROUTE_FLAG="${GATERROUTE_FLAG:---gateroute}"
+GODOT_TIMEOUT="${GODOT_TIMEOUT:-120}"
 
-mkdir -p "$OUT_DIR/runs"
+cleanup_children() {
+  local pid
+  for pid in $(jobs -p); do
+    kill "$pid" 2>/dev/null || true
+  done
+}
+trap cleanup_children EXIT INT TERM
+
+run_godot() {
+  timeout --signal=TERM --kill-after=5 "$GODOT_TIMEOUT" \
+    "$GODOT" --headless --path "$ROOT" --fixed-fps 60 --script res://tests/playthrough.gd -- "$@"
+}
 
 run_one() {
   local profile="$1" adaptive="$2" seed="$3" duration="$4" tag="$5"
@@ -42,8 +54,7 @@ run_one() {
   local start end wall
   start="$(date +%s.%N)"
   set +e
-  "$GODOT" --headless --path "$ROOT" --fixed-fps 60 --script res://tests/playthrough.gd -- \
-    --scenario="$SCENARIO" --seed="$seed" --duration="$duration" $GATERROUTE_FLAG \
+  run_godot --scenario="$SCENARIO" --seed="$seed" --duration="$duration" $GATERROUTE_FLAG \
     --profile="$profile" --adaptive="$adaptive" >"$log" 2>&1
   local status=$?
   set -e
@@ -80,8 +91,8 @@ if not payload["ok"]:
 PY
 }
 
-export -f run_one
-export GODOT ROOT OUT_DIR SCENARIO GATERROUTE_FLAG
+export -f run_one run_godot
+export GODOT ROOT OUT_DIR SCENARIO GATERROUTE_FLAG GODOT_TIMEOUT
 
 if [ "${1:-}" = "--determinism" ]; then
   mkdir -p "$OUT_DIR/determinism"
@@ -89,14 +100,32 @@ if [ "${1:-}" = "--determinism" ]; then
   det_adaptive="${DET_ADAPTIVE:-on}"
   det_seed="${DET_SEED:-1}"
   det_duration="${DET_DURATION:-110}"
+  det_fail=0
   for i in 1 2; do
-    "$GODOT" --headless --path "$ROOT" --fixed-fps 60 --script res://tests/playthrough.gd -- \
-      --scenario="$SCENARIO" --seed="$det_seed" --duration="$det_duration" $GATERROUTE_FLAG \
+    set +e
+    run_godot --scenario="$SCENARIO" --seed="$det_seed" --duration="$det_duration" $GATERROUTE_FLAG \
       --profile="$det_profile" --adaptive="$det_adaptive" \
       >"$OUT_DIR/determinism/run${i}.log" 2>&1
+    status=$?
+    set -e
+    if [ "$status" -ne 0 ]; then
+      echo "DETERMINISM FAILED: run ${i} Godot exit=${status}" >&2
+      det_fail=1
+    fi
+    if grep -E '^(SCRIPT ERROR|ERROR:)' "$OUT_DIR/determinism/run${i}.log"; then
+      echo "DETERMINISM FAILED: run ${i} reported SCRIPT ERROR or ERROR lines" >&2
+      det_fail=1
+    fi
+    if ! grep -q '^RESULT ' "$OUT_DIR/determinism/run${i}.log"; then
+      echo "DETERMINISM FAILED: run ${i} printed no RESULT line" >&2
+      det_fail=1
+    fi
     grep '^RESULT ' "$OUT_DIR/determinism/run${i}.log" | sed 's/^RESULT //' \
-      >"$OUT_DIR/determinism/run${i}.json"
+      >"$OUT_DIR/determinism/run${i}.json" || true
   done
+  if [ "$det_fail" -ne 0 ]; then
+    exit 1
+  fi
   if cmp -s "$OUT_DIR/determinism/run1.json" "$OUT_DIR/determinism/run2.json"; then
     echo "DETERMINISM PASSED: seed=${det_seed} profile=${det_profile} adaptive=${det_adaptive} duration=${det_duration} RESULT lines match"
     python3 - "$OUT_DIR/determinism/run1.json" <<'PY'
@@ -112,8 +141,12 @@ PY
   exit 1
 fi
 
+rm -rf "$OUT_DIR/runs"
+mkdir -p "$OUT_DIR/runs"
+rm -f "$OUT_DIR/index.jsonl" "$OUT_DIR/summary.json"
+
 echo "godot=$("$GODOT" --version | head -n1)"
-echo "out=$OUT_DIR jobs=$JOBS scenario=$SCENARIO"
+echo "out=$OUT_DIR jobs=$JOBS scenario=$SCENARIO timeout=${GODOT_TIMEOUT}s"
 echo "profiles=$PROFILES adaptives=$ADAPTIVES durations=$DURATIONS"
 echo "seeds=$SEEDS"
 

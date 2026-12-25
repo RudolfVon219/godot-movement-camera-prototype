@@ -12,24 +12,30 @@ Gameplay, tuning, README, CI workflow, and the verify skill were not changed.
   `scenes/battlefield.tscn` with a held alive-enemy count. Headless Godot on this VM
   measures **CPU simulation, navigation, and physics only**.
 - These headless numbers do **not** measure GPU rendering, swapchain present,
-  or a discrete GPU such as an RTX 5090. Render budgets on that hardware will differ.
-- Godot `Performance.TIME_*` monitors stayed `0.0` in this headless build, so frame
-  cost is the wall-clock interval, not those monitors.
+  or a discrete GPU. Render budgets on discrete GPU hardware will differ.
+- Godot `Performance.TIME_*` monitors update about once per real second. The perf
+  bench waits 1.15 s after the timed window, then samples those monitors.
+- Wall-clock physics-frame intervals remain the scaling metric. After settling,
+  `TIME_PHYSICS_PROCESS` on this headless `--fixed-fps 60` build reads several
+  milliseconds even when the wall-clock median is under 1 ms, so the two series
+  are reported separately and are not interchangeable.
 
 ## Environment
 
 | Item | Value |
 | --- | --- |
 | Gameplay baseline SHA | `d3bb621d9d6c039878a81707b6fd482068d29610` |
-| Measurement git SHA | `51a5fb0405074d6ffbbf3db9a117e71b0044410b` |
+| Measurement git SHA | `561596e4636a075c2a2fae7e1764241b63963133` |
+| Pacing sweep measured on | `d3bb621d9d6c039878a81707b6fd482068d29610` |
 | Godot | `4.7.2.stable.official.ed1daf0bf` |
 | Python | `3.12.3` |
 | CPU count | 4 |
+| CPU | Intel(R) Xeon(R) Processor, 4 CPUs, KVM guest, MemTotal 16387336 kB |
 | Platform | `Linux-6.12.120+-x86_64-with-glibc2.39` |
 | GPU | none visible (no nvidia-smi); headless Godot Compatibility / Mesa path |
-| Generated (UTC) | 2026-12-25T04:40:05.378486+00:00 |
+| Generated (UTC) | 2026-12-25T04:52:51.696961+00:00 |
 
-CPU model from `lscpu`: Intel Xeon, 4 cores, KVM guest. MemTotal ≈ 16 GiB.
+The committed 1,280-run pacing sweep was measured on d3bb621, which predates PR #41 merged as 730b74f (director.gd, ally_fighter.gd, and player_performance.gd).
 
 ## Commands
 
@@ -41,7 +47,7 @@ JOBS=4 SEEDS="$(seq 1 80)" DURATIONS="180 110" \
   tests/benchmarks/run_pacing_sweep.sh
 python3 tests/benchmarks/pacing_sweep_summary.py tests/benchmarks/out/pacing
 tests/benchmarks/run_perf_scale.sh
-python3 tests/benchmarks/write_results.py
+python3 tests/benchmarks/write_results.py --baseline-sha d3bb621d9d6c039878a81707b6fd482068d29610
 ```
 
 Pacing harness flags: `--fixed-fps 60`, async navigation disabled inside
@@ -142,14 +148,15 @@ Buckets use `final_z` against Gate1 z=-44.5, Gate2 z=-72, Gate3 z=-113.5, safe r
 3 repeats, 60 warm-up frames discarded, 180 measured frames, `--fixed-fps 60`.
 Director spawning and gates were disabled so N stayed at the requested alive count.
 Survivor/allies/enemies were invulnerable so combat attrition did not change N.
+`Performance.TIME_*` values below are milliseconds, sampled after the 1.15 s settle.
 
-| Alive enemies | Repeat medians (ms) | Mean of medians | Mean p95 | Mean p99 | Mean max | Peak RSS kB | Static peak MB | Orphans |
-| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 | 0.222, 0.324, 0.230 | 0.259 | 0.427 | 0.758 | 1.262 | 119547 | 32.78 | 0.0 |
-| 10 | 0.334, 0.331, 0.334 | 0.333 | 0.452 | 0.819 | 1.074 | 118951 | 32.78 | 0.0 |
-| 20 | 0.443, 0.434, 0.445 | 0.441 | 0.590 | 0.862 | 1.077 | 118784 | 32.78 | 0.0 |
-| 40 | 0.810, 0.814, 0.822 | 0.815 | 1.151 | 1.298 | 1.570 | 118764 | 33.71 | 0.0 |
-| 80 | 1.552, 1.577, 1.599 | 1.576 | 1.958 | 2.152 | 2.783 | 119436 | 35.94 | 0.0 |
+| Alive enemies | Repeat medians (ms) | Mean of medians | Mean p95 | Mean p99 | Mean max | Peak RSS kB | Static peak MB | Orphans | TIME_PHYSICS ms | TIME_NAV ms | TIME_PROCESS ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 0.220, 0.238, 0.219 | 0.226 | 0.388 | 0.783 | 1.015 | 118723 | 32.79 | 0.0 | 5.127 | 0.235 | 2.857 |
+| 10 | 0.332, 0.331, 0.336 | 0.333 | 0.459 | 0.817 | 1.087 | 118767 | 32.79 | 0.0 | 5.142 | 0.232 | 2.900 |
+| 20 | 0.433, 0.437, 0.459 | 0.443 | 0.613 | 0.894 | 1.200 | 118720 | 32.79 | 0.0 | 5.090 | 0.231 | 2.854 |
+| 40 | 0.824, 0.809, 0.821 | 0.818 | 1.188 | 1.357 | 1.595 | 118823 | 33.71 | 0.0 | 5.106 | 0.236 | 2.779 |
+| 80 | 1.560, 1.576, 1.554 | 1.563 | 2.050 | 2.223 | 2.727 | 119189 | 35.94 | 0.0 | 6.653 | 0.245 | 2.832 |
 
 ### Subsystem ablation (mean of median frame ms)
 
@@ -158,9 +165,9 @@ Director was already inactive, so `ablate=director` is a no-op control.
 
 | Enemies | none | enemy AI off | nav agents off | allies off | director off | noise off | collision off |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 | 0.259 | 0.145 | 0.216 | 0.165 | 0.217 | 0.217 | 0.160 |
-| 20 | 0.441 | 0.186 | 0.448 | 0.362 | 0.442 | 0.439 | 0.273 |
-| 80 | 1.576 | 0.289 | 1.615 | 1.357 | 1.571 | 1.590 | 1.131 |
+| 5 | 0.226 | 0.143 | 0.221 | 0.171 | 0.217 | 0.218 | 0.158 |
+| 20 | 0.443 | 0.185 | 0.435 | 0.356 | 0.465 | 0.432 | 0.272 |
+| 80 | 1.563 | 0.277 | 1.565 | 1.363 | 1.581 | 1.595 | 0.909 |
 
 ## Plain-language takeaways
 
@@ -172,18 +179,19 @@ At 110 s, novice arrivals were 24 vs 23 (p=1.0000): extra time matters more than
 
 Skilled runs are **not flattened**: duration 180 arrivals stay 77/80 on and 77/80 off, wipe 3 vs 3, paired hit delta mean 0.037 (CI [-0.268, 0.343]). Adaptive raises skilled difficulty without a detectable clear-rate change.
 
-Headless CPU frame time grows with alive enemies: mean-of-medians 0.259 ms at 5, 0.441 ms at 20, 0.815 ms at 40, 1.576 ms at 80. Doubling 40→80 nearly doubles median frame time (linear-ish), and 80 enemies still sit near 1.576 ms, far below a 16.7 ms / 60 Hz budget **on this CPU sim**. No super-linear cliff appeared through N=80. Turning enemy physics/AI off at N=80 drops the median from 1.576 ms to 0.289 ms, so **Enemy `_physics_process` dominates**. Ally, noise, and nav-agent process toggles move the median much less. RSS stays ~119 MB; static memory rises from ~32.8 MB to ~35.9 MB.
+Headless CPU frame time grows with alive enemies: mean-of-medians 0.226 ms at 5, 0.443 ms at 20, 0.818 ms at 40, 1.563 ms at 80. Doubling 40→80 nearly doubles median frame time (linear-ish), and 80 enemies still sit near 1.563 ms, far below a 16.7 ms / 60 Hz budget **on this CPU sim**. No super-linear cliff appeared through N=80. Turning enemy physics/AI off at N=80 drops the median from 1.563 ms to 0.277 ms, so **Enemy `_physics_process` dominates**. Ally, noise, and nav-agent process toggles move the median much less.
 
 ## Caveats
 
 - Playthrough bots are not human players. Profiles change reaction, hesitation, and breathing;
   they do not capture every real input pattern.
 - Arrival is a route-clear flag, not a fun or fairness score.
-- Parallel pacing workers share 4 CPUs. RESULT identity is seed-deterministic; wall times are not.
-- Perf repeats at N=5 and collision-off N=80 showed visible run-to-run spread; those cells
-  should be read from the repeat list, not a single mean.
-- RSS stayed near 119 MB across N; Godot process overhead dominates enemy mesh/static growth.
-- No GPU present. Compatibility/headless CPU times are not a frame-budget for a rendered client.
+- Parallel pacing workers share the host CPU count recorded above. RESULT identity is
+  seed-deterministic; wall times are not.
+- Perf repeats can show run-to-run spread; those cells should be read from the repeat list.
+- RSS is dominated by the Godot process; static memory grows with enemy count.
+- No discrete GPU is required for these headless CPU times; they are not a rendered-client budget.
+- `results.json` stores aggregated pacing/perf summaries only, not the 1,280 raw playthrough rows.
 
 ## Errors encountered and corrected
 
@@ -196,4 +204,6 @@ Headless CPU frame time grows with alive enemies: mean-of-medians 0.259 ms at 5,
 4. First perf run logged `ERROR: Condition "!is_inside_tree()"` by reading `SafeRoom.global_position`
    in `_initialize` before the node entered the tree. Fix: `await physics_frame` after `add_child`.
 5. `/usr/bin/time` is absent on this VM; wall timing uses `date +%s.%N` instead.
+6. `Performance.TIME_*` was sampled during the sub-second measure window, before Godot's
+   once-per-second monitor refresh, so every group recorded 0.0. Fix: sample after the 1.15 s settle.
 

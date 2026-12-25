@@ -182,9 +182,6 @@ func _run() -> void:
 		await physics_frame
 
 	var samples: Array[float] = []
-	var phys_monitor: Array[float] = []
-	var nav_monitor: Array[float] = []
-	var process_monitor: Array[float] = []
 	var wall_start := Time.get_ticks_usec()
 	var last := wall_start
 	for i in measure_frames:
@@ -192,17 +189,22 @@ func _run() -> void:
 		var now := Time.get_ticks_usec()
 		samples.append(float(now - last) / 1000.0)
 		last = now
-		phys_monitor.append(float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0)
-		nav_monitor.append(float(Performance.get_monitor(Performance.TIME_NAVIGATION_PROCESS)) * 1000.0)
-		process_monitor.append(float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0)
 		peak_static = maxi(peak_static, int(OS.get_static_memory_peak_usage()))
 	var wall_ms := float(Time.get_ticks_usec() - wall_start) / 1000.0
 
-	# TIME_* monitors update about once per real second. Keep stepping after the
-	# timed window so the recorded monitor values are not stuck at startup zeros.
+	# TIME_* monitors update about once per real second. The timed window is
+	# usually well under 1 s, so wait until they refresh, then sample them.
 	var monitor_wait_start := Time.get_ticks_usec()
 	while float(Time.get_ticks_usec() - monitor_wait_start) / 1000000.0 < 1.15:
 		await physics_frame
+	var phys_monitor: Array[float] = []
+	var nav_monitor: Array[float] = []
+	var process_monitor: Array[float] = []
+	for i in 30:
+		await physics_frame
+		phys_monitor.append(float(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0)
+		nav_monitor.append(float(Performance.get_monitor(Performance.TIME_NAVIGATION_PROCESS)) * 1000.0)
+		process_monitor.append(float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0)
 
 	samples.sort()
 	phys_monitor.sort()
