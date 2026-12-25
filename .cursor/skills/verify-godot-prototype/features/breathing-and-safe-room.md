@@ -38,7 +38,7 @@ Preconditions:
 ## Gotchas
 
 - Breathing does nothing on `scenes/main.tscn`. The main player has no breathe handling.
-- `tests/smoke_test.gd` checks the Input Map for move/jump/sprint/dodge and does **not** assert that `breathe` exists. Prove the hold-B path with `verify.sh drive breathing`, not with the smoke input-map loop.
+- `tests/smoke_test.gd` now asserts that the `breathe` Input Map action exists. Prove the hold-B path with `verify.sh drive breathing`; the smoke input-map loop only checks that the action is defined.
 - The README controls table lists `B`. Confirm `breathe` in `project.godot` if the hold-B path is in doubt.
 - Wind-in is 0.75 s. A tap of B is not enough for health to move.
 - Sprint, dodge, downed, and post-hit grace all block breathing. Holding B while sprinting is not a regen proof.

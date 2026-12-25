@@ -213,6 +213,9 @@ func _prune_ready_at() -> void:
 	var stale: Array[int] = []
 	for key: Variant in _ready_at.keys():
 		var id: int = key
+		if not is_instance_id_valid(id):
+			stale.append(id)
+			continue
 		var enemy := instance_from_id(id) as Enemy
 		if enemy == null or not is_instance_valid(enemy) or enemy.is_dead():
 			stale.append(id)

@@ -62,10 +62,13 @@ func _initialize() -> void:
 	var at_one := PlayerPerformance.new(edge)
 	at_one.skill = 1.0
 	_check(not is_nan(at_one.target_level()), "neutral_skill 1.0 does not divide by zero at skill 1")
+	# skill has no setter, so a direct assignment can sit below 0 and take the
+	# lower branch (`skill < n`). With neutral_skill 0 that branch used to divide by n.
 	edge.neutral_skill = 0.0
 	var at_zero := PlayerPerformance.new(edge)
-	at_zero.skill = 0.0
-	_check(not is_nan(at_zero.target_level()), "neutral_skill 0.0 does not divide by zero at skill 0")
+	at_zero.skill = -0.1
+	_check(not is_nan(at_zero.target_level()),
+			"neutral_skill 0.0 does not divide by zero on the lower branch (skill < 0)")
 
 	# --- Lever curve ---
 	_check(is_equal_approx(DifficultyTuning.scale_at(0.0, 2.0, 0.5), 1.0), "level 0 leaves every lever at x1")
