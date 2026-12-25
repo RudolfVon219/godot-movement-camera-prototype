@@ -21,13 +21,13 @@ Gameplay, tuning, README, CI workflow, and the verify skill were not changed.
 | Item | Value |
 | --- | --- |
 | Gameplay baseline SHA | `d3bb621d9d6c039878a81707b6fd482068d29610` |
-| Measurement git SHA | `d3bb621d9d6c039878a81707b6fd482068d29610` |
+| Measurement git SHA | `51a5fb0405074d6ffbbf3db9a117e71b0044410b` |
 | Godot | `4.7.2.stable.official.ed1daf0bf` |
 | Python | `3.12.3` |
 | CPU count | 4 |
 | Platform | `Linux-6.12.120+-x86_64-with-glibc2.39` |
 | GPU | none visible (no nvidia-smi); headless Godot Compatibility / Mesa path |
-| Generated (UTC) | 2026-12-25T04:36:38.902446+00:00 |
+| Generated (UTC) | 2026-12-25T04:40:05.378486+00:00 |
 
 CPU model from `lscpu`: Intel Xeon, 4 cores, KVM guest. MemTotal ≈ 16 GiB.
 
