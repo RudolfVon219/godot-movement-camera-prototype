@@ -21,6 +21,9 @@ signal crescendo_started(origin: Vector3)
 
 enum Phase { BUILD_UP, PEAK, RELAX, SAFE }
 
+## Goal-distance change above this in one sample is a respawn/teleport, not walking (m).
+const GOAL_TELEPORT_DISTANCE: float = 5.0
+
 ## When false the director does nothing at all (no stress, no phases, no spawns).
 @export var active: bool = true
 ## The survivor whose stress is tracked and who spawned enemies hunt.
@@ -365,7 +368,11 @@ func _update_difficulty(delta: float) -> void:
 		var to_goal := goal.global_position - survivor.global_position
 		var d := Vector2(to_goal.x, to_goal.z).length()
 		if not is_nan(_last_goal_distance) and delta > 0.0:
-			approach = (_last_goal_distance - d) / delta
+			var closed := _last_goal_distance - d
+			# Respawn, bleed-out and other teleports jump tens of metres in one frame.
+			# Feeding that jump in as approach_speed tanks the progress estimate.
+			if absf(closed) <= GOAL_TELEPORT_DISTANCE:
+				approach = closed / delta
 		_last_goal_distance = d
 	performance.step(delta, survivor.health.current / maxf(1.0, survivor.health.max_health), approach)
 	if not adaptive:
@@ -437,16 +444,11 @@ func _pick_spawn_point() -> Node3D:
 			continue
 		if Enemy.any_alive_within(get_tree(), point.global_position, spawn_clearance):
 			continue
-		if camera != null and camera.is_position_in_frustum(point.global_position + Vector3.UP) \
-				and _visible_from(camera.global_position, point.global_position + Vector3.UP):
+		# Same three-height test the gates use: a single +1 m ray can miss a spawn
+		# whose head is still in view over cover (see SightCheck).
+		if camera != null and not SightCheck.is_hidden(camera, point.global_position):
 			continue
 		candidates.append(point)
 	if candidates.is_empty():
 		return null
 	return candidates.pick_random()
-
-
-func _visible_from(from: Vector3, to: Vector3) -> bool:
-	var space := survivor.get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(from, to, Layers.WORLD)
-	return space.intersect_ray(query).is_empty()

@@ -84,8 +84,11 @@ func _run() -> void:
 	_check(not ally._target_ready(enemy), "with a 1 s reaction delay the first shot at a new target waits")
 	ally._clock += 1.01
 	_check(ally._target_ready(enemy), "after the reaction delay the ally may fire")
-	ally.free()
+	_check(ally._ready_at.size() == 1, "a delayed target is recorded once")
 	enemy.free()
+	ally._prune_ready_at()
+	_check(ally._ready_at.is_empty(), "reaction-delay entries for freed enemies are dropped")
+	ally.free()
 
 	print("")
 	print("%s: %d failure(s)" % ["FAILED" if _failures > 0 else "ALL CHECKS PASSED", _failures])

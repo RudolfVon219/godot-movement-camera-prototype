@@ -57,6 +57,15 @@ func _initialize() -> void:
 	_check(is_equal_approx(extreme.target_level(), tuning.min_level), "the lowest estimate asks for min_level, no lower")
 	extreme.skill = 1.0
 	_check(is_equal_approx(extreme.target_level(), tuning.max_level), "the highest estimate asks for max_level, no higher")
+	var edge := DifficultyTuning.new()
+	edge.neutral_skill = 1.0
+	var at_one := PlayerPerformance.new(edge)
+	at_one.skill = 1.0
+	_check(not is_nan(at_one.target_level()), "neutral_skill 1.0 does not divide by zero at skill 1")
+	edge.neutral_skill = 0.0
+	var at_zero := PlayerPerformance.new(edge)
+	at_zero.skill = 0.0
+	_check(not is_nan(at_zero.target_level()), "neutral_skill 0.0 does not divide by zero at skill 0")
 
 	# --- Lever curve ---
 	_check(is_equal_approx(DifficultyTuning.scale_at(0.0, 2.0, 0.5), 1.0), "level 0 leaves every lever at x1")

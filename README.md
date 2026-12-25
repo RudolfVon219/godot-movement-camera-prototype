@@ -27,6 +27,7 @@ A small, generic third-person movement and orbit-camera test for **Godot 4**, wr
 | `Shift` | Sprint |
 | `Space` | Jump |
 | `C/Right Mouse Button` | Dodge (battlefield scene only) |
+| `B` | Catch breath (battlefield scene only; gamepad Y / triangle) |
 | `Tab` | Toggle heavy / light movement |
 | Mouse | Look around |
 | `Mouse Wheel Up, Mouse Wheel Down` | Zoom camera in / out |
@@ -56,9 +57,11 @@ Developed and tested with **Godot 4.7.2 stable** (Linux). The project does not u
 From the project root, with a Godot 4 binary on your path (or substitute the path to it):
 
 ```
-godot --headless --import
-godot --headless --script res://tests/smoke_test.gd
+godot --headless --path . --import
+godot --headless --path . --script res://tests/smoke_test.gd
 ```
+
+CI runs that smoke test through `tests/run_godot_test.sh`, plus `profile_test.gd`, `difficulty_test.gd`, `director_test.gd`, `breathing_test.gd`, `route_test.gd` and `tests/check_playthrough.sh`.
 
 The test runs about 45 seconds of simulated gameplay in real time and prints `PASS` or `FAIL` per check. The exit code is `0` when everything passes. It checks that:
 
@@ -102,7 +105,7 @@ How the pieces work:
 - **Survivor** (`scripts/survivor.gd`) extends `Player` without changing it: dodge with i-frames and a cooldown, stagger or knockdown when hit, a short grace period after a hit, a downed state with a slow crawl and a bleed-out timer, and loud footstep noise while sprinting (14 m by default, rebalanced from 26 m; walking is silent).
 - **Enemy** (`scripts/ai/enemy.gd`): chases at `chase_speed` (6.0), or 0.8x of that (`sprint_chase_factor`) while the target is sprinting, so a sprinter can hold distance but a walker is caught. IDLE / PATROL, INVESTIGATE (noises), CHASE, WINDUP -> STRIKE -> RECOVER, STAGGER, DEAD, on a `NavigationAgent3D`. During the windup an orange orb grows over its head and the strike area lights up red on the ground. It stops turning halfway through, so a sideways dodge works. The **Brute** (`scenes/brute.tscn`) is the same script with bigger, slower values.
 - **AllyFighter** (`scripts/ai/ally_fighter.gd`): follows the survivor, shoots the closest visible enemy (hitscan, with a tracer), revives the downed survivor when no enemy is close, and gets back up a while after being downed.
-- **Director** (`scripts/ai/director.gd`): BUILD_UP -> PEAK -> RELAX, plus SAFE. Stress rises with damage taken and with enemies chasing nearby, and falls otherwise. Spawns come from `SpawnPoints` markers inside a distance window that the camera cannot see. Any noise at least `crescendo_loudness` wide starts a crescendo. During BUILD_UP every sprint footstep also pulls the next spawn closer by `noise_spawn_pull` seconds, so sprinting brings the threat sooner while walking does not (0.3 s by default).
+- **Director** (`scripts/ai/director.gd`): BUILD_UP -> PEAK -> RELAX, plus SAFE. Stress rises with damage taken and with enemies chasing nearby, and falls otherwise. Spawns come from `SpawnPoints` markers inside a distance window that `SightCheck` finds hidden from the camera at three heights. Any noise at least `crescendo_loudness` wide starts a crescendo. During BUILD_UP every sprint footstep also pulls the next spawn closer by `noise_spawn_pull` seconds, so sprinting brings the threat sooner while walking does not (0.3 s by default).
 - **Gate** (`scripts/battlefield/gate.gd`): a gate across the route with two exported trigger distances. When the survivor is on the approach side and within `load_distance` (about 30 m), the gate fills its hidden `Closets` markers with dormant enemies (`Enemy.AMBUSH`: crouched, ignoring noise and sight, growling every few seconds as a hint). A closet is used only if it is at least `min_load_distance` away and `SightCheck` finds it hidden from the camera at three heights, so the gate keeps retrying until one is. At `strike_distance` (about 6 m) the enemies spring: after a short `spring_delay` they chase and attack through the normal windups, so there is no unavoidable hit. If the survivor backs off beyond `unload_distance` the dormant enemies are removed and the gate resets. A gate that has fired is done. Shooting a dormant enemy wakes it.
 - **Gate planning**: at the start of a run the director draws which gates are live (`min_live_gates`..`max_live_gates`, 2 to 3 of the 3 gates by default) and how many enemies each sends (`gate_min_enemies`..`gate_max_enemies`) from a seeded RNG (`gate_seed`, 0 = a new random seed each run, so replays differ). The same seed gives the same plan. At load time the count is scaled down with stress (`gate_stress_scale`) and capped by `max_alive`, and nothing loads or strikes during RELAX or in a safe room. The debug HUD lists each gate's state.
 - **NoiseBus** (`scripts/combat/noise_bus.gd`): `NoiseBus.emit(tree, origin, radius, source)` tells every listener in range. Enemies investigate; the director listens for crescendos.
@@ -164,15 +167,16 @@ scripts/
   movement_profile.gd    Resource with the tunable movement parameters
   camera_rig.gd          Mouse look, zoom, follow, collision setup
   hud.gd                 Status label updates
-  survivor.gd            Player + dodge, hit reactions, downed state
+  survivor.gd            Player + dodge, hit reactions, downed state, breathing
   combat/                Health, Hitbox, Hurtbox, HitData, NoiseBus, Layers
-  ai/                    Enemy, AllyFighter, Director
+  ai/                    Enemy, AllyFighter, Director, PlayerPerformance, DifficultyTuning
   battlefield/           Battlefield (navmesh bake), CrescendoTrigger, SafeRoom, CombatHud, Gate, SightCheck
 resources/
   heavy_profile.tres     "Heavy" parameters
   light_profile.tres     "Light" parameters
 shaders/grid.gdshader    World-space grid material for the level
-tests/smoke_test.gd      Headless behaviour test
+tests/                   Headless harnesses: smoke, breathing, difficulty, director, profiles, route, playthrough
+.cursor/skills/verify-godot-prototype/  Launch, doctor and drive helpers for the harnesses above
 docs/screenshot.png      Screenshot used in this README
 ```
 
@@ -187,8 +191,8 @@ docs/screenshot.png      Screenshot used in this README
 ## Known limitations
 
 - Step-up is a simple approach: the body lifts over a low ledge and the floor snap settles it, so you may see a small bob on stairs.
-- There are no animations, sound or gamepad bindings. The player is a capsule with a red box that shows which way it faces.
-- Only keyboard and mouse input is defined.
+- There are no animations or sound. The player is a capsule with a red box that shows which way it faces.
+- Most actions are keyboard and mouse only. Catching breath (`breathe`) is also bound to gamepad Y / triangle; the other actions have no gamepad bindings.
 - Battlefield: there is no finale set piece, no safe-room door, and enemies can follow the survivor into the safe room. Enemies pass through each other (no crowd avoidance). Allies cannot be revived by the survivor; they get up on their own. Placeholder visuals and no animation or sound.
 
 ## License

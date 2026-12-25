@@ -75,7 +75,9 @@ func evidence(health_fraction: float, approach_speed: float = NAN, delta: float 
 ## Difficulty level (-1..1) this estimate asks for: 0 at tuning.neutral_skill.
 func target_level() -> float:
 	var n := tuning.neutral_skill
-	var level := (skill - n) / (1.0 - n) if skill >= n else (skill - n) / n
+	# neutral_skill is exported 0..1; 0 or 1 would divide by zero on one side of the split.
+	var span := (1.0 - n) if skill >= n else n
+	var level := 0.0 if span <= 0.0 else (skill - n) / span
 	return clampf(level, tuning.min_level, tuning.max_level)
 
 

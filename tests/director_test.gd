@@ -180,6 +180,40 @@ func _run() -> void:
 			"gate size lever: smaller gate waves when easy, bigger when hard, the plan at the baseline")
 	_check(brutes[EASY] < brutes[0.0] and brutes[0.0] < brutes[HARD],
 			"brute chance lever: fewer brutes when easy, more when hard")
+
+	# Respawn/teleport must not be read as a huge retreat.
+	survivor.global_position = Vector3(0.0, 0.1, -100.0)
+	director._last_goal_distance = NAN
+	for i in 20:
+		survivor.global_position.z -= 0.3
+		director._physics_process(STEP)
+	var progress_before := director.performance.progress_speed
+	_check(progress_before > 0.2, "walking toward the goal builds progress_speed (%.2f)" % progress_before)
+	survivor.respawn()
+	director._physics_process(STEP)
+	_check(director.performance.progress_speed > progress_before - 1.0,
+			"respawn does not tank progress_speed (%.2f -> %.2f)" % [progress_before, director.performance.progress_speed])
+
+	# Spawn hiding uses the same three-height SightCheck as the gates.
+	director.hide_spawns_from_camera = true
+	director.min_spawn_distance = 0.0
+	director.max_spawn_distance = 500.0
+	survivor.global_position = Vector3(0.0, 0.1, -70.0)
+	survivor.reset_physics_interpolation()
+	var rig: CameraRig = field.get_node("CameraRig")
+	rig.rotation.y = 0.0
+	rig._yaw = 0.0
+	rig._apply_rotation()
+	for i in 12:
+		await physics_frame
+	var camera := rig.get_node("SpringArm3D/Camera3D") as Camera3D
+	var spawn5: Node3D = field.get_node("SpawnPoints/Spawn5")
+	_check(not SightCheck.is_hidden(camera, spawn5.global_position),
+			"Spawn5 is visible over the alarm prop from z=-70 (the old +1 m ray missed this)")
+	var picked := director._pick_spawn_point()
+	_check(picked == null or SightCheck.is_hidden(camera, picked.global_position),
+			"a picked spawn point is hidden at feet, chest and head")
+	_check(picked != spawn5, "Spawn5 is not chosen while its head is in view")
 	await _drop(field)
 
 	print("ALL CHECKS PASSED: 0 failure(s)" if _failures == 0 else "CHECKS FAILED: %d failure(s)" % _failures)
