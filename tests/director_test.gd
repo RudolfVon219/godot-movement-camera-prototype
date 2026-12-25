@@ -180,6 +180,69 @@ func _run() -> void:
 			"gate size lever: smaller gate waves when easy, bigger when hard, the plan at the baseline")
 	_check(brutes[EASY] < brutes[0.0] and brutes[0.0] < brutes[HARD],
 			"brute chance lever: fewer brutes when easy, more when hard")
+
+	# Respawn/teleport must not be read as a huge retreat.
+	survivor.global_position = Vector3(0.0, 0.1, -100.0)
+	director._last_goal_distance = NAN
+	for i in 20:
+		survivor.global_position.z -= 0.3
+		director._physics_process(STEP)
+	var progress_before := director.performance.progress_speed
+	_check(progress_before > 0.2, "walking toward the goal builds progress_speed (%.2f)" % progress_before)
+	var dist_before := Vector2(director.goal.global_position.x - survivor.global_position.x,
+			director.goal.global_position.z - survivor.global_position.z).length()
+	survivor.respawn()
+	var dist_after := Vector2(director.goal.global_position.x - survivor.global_position.x,
+			director.goal.global_position.z - survivor.global_position.z).length()
+	_check(absf(dist_after - dist_before) > Director.GOAL_TELEPORT_DISTANCE,
+			"respawn jumps goal distance by more than the teleport guard (%.1f -> %.1f m)" % [dist_before, dist_after])
+	director._physics_process(STEP)
+	_check(is_equal_approx(director.performance.progress_speed, progress_before),
+			"respawn leaves progress_speed unchanged (%.4f -> %.4f)" % [progress_before, director.performance.progress_speed])
+
+	# Spawn hiding uses the same three-height SightCheck as the gates.
+	director.hide_spawns_from_camera = true
+	director.min_spawn_distance = 0.0
+	director.max_spawn_distance = 500.0
+	survivor.global_position = Vector3(0.0, 0.1, -70.0)
+	survivor.reset_physics_interpolation()
+	var rig: CameraRig = field.get_node("CameraRig")
+	rig.rotation.y = 0.0
+	rig._yaw = 0.0
+	rig._apply_rotation()
+	for i in 12:
+		await physics_frame
+	var camera := rig.get_node("SpringArm3D/Camera3D") as Camera3D
+	var spawn5: Node3D = field.get_node("SpawnPoints/Spawn5")
+	_check(not SightCheck.is_hidden(camera, spawn5.global_position),
+			"Spawn5 is visible over the alarm prop from z=-70 (the old +1 m ray missed this)")
+	var hidden_other: Node3D = null
+	for child in director.spawn_points.get_children():
+		var point := child as Node3D
+		if point == null or point == spawn5:
+			continue
+		if SightCheck.is_hidden(camera, point.global_position):
+			hidden_other = point
+			break
+	_check(hidden_other != null, "at least one spawn besides Spawn5 is hidden under this camera setup")
+	var saw_hidden := false
+	var saw_spawn5 := false
+	var saw_null := false
+	var saw_visible := false
+	for i in 40:
+		var picked := director._pick_spawn_point()
+		if picked == null:
+			saw_null = true
+			continue
+		if picked == spawn5:
+			saw_spawn5 = true
+		if not SightCheck.is_hidden(camera, picked.global_position):
+			saw_visible = true
+		else:
+			saw_hidden = true
+	_check(not saw_null, "40 spawn picks all return a point when a hidden candidate exists")
+	_check(saw_hidden and not saw_visible, "every picked spawn is hidden at feet, chest and head")
+	_check(not saw_spawn5, "Spawn5 is never chosen across 40 draws while its head is in view")
 	await _drop(field)
 
 	print("ALL CHECKS PASSED: 0 failure(s)" if _failures == 0 else "CHECKS FAILED: %d failure(s)" % _failures)

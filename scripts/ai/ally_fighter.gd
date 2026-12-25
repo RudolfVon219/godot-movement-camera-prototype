@@ -160,6 +160,7 @@ func _update_follow(delta: float) -> void:
 
 
 func _update_weapon() -> void:
+	_prune_ready_at()
 	current_target = _pick_target()
 	if current_target == null:
 		return
@@ -203,6 +204,23 @@ func _target_ready(enemy: Enemy) -> bool:
 		_ready_at[id] = _clock + _draw(reaction_delay)
 	var ready_at: float = _ready_at[id]
 	return _clock >= ready_at
+
+
+## Drop reaction-delay entries for enemies that have died or been freed.
+func _prune_ready_at() -> void:
+	if _ready_at.is_empty():
+		return
+	var stale: Array[int] = []
+	for key: Variant in _ready_at.keys():
+		var id: int = key
+		if not is_instance_id_valid(id):
+			stale.append(id)
+			continue
+		var enemy := instance_from_id(id) as Enemy
+		if enemy == null or not is_instance_valid(enemy) or enemy.is_dead():
+			stale.append(id)
+	for id: int in stale:
+		_ready_at.erase(id)
 
 
 func _tick_revive_wait(delta: float) -> void:

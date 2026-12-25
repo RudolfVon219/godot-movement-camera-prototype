@@ -15,7 +15,7 @@ On the battlefield the survivor can hold B to catch their breath and slowly rega
 ## How to get to it (user POV)
 
 - Run `scenes/battlefield.tscn` (F6).
-- Hold `B` (gamepad Y / triangle) while not sprinting. The survivor slows to a near standstill. After a short wind-in, health comes back until the cap. The HUD Breath line shows the rate and cap. The README controls table does not list `B`; the binding lives in the Input Map (`breathe`) and the Adaptive difficulty / Breathing section of the README.
+- Hold `B` (gamepad Y / triangle) while not sprinting. The survivor slows to a near standstill. After a short wind-in, health comes back until the cap. The HUD Breath line shows the rate and cap. The README controls table lists `B`; the binding lives in the Input Map (`breathe`).
 - Release `B`, sprint, dodge, or take a hit to stop breathing.
 - Walk north into the green safe room behind the narrow doorway. Spawns pause and health slowly returns. Leave the room to hand pacing back.
 
@@ -38,8 +38,8 @@ Preconditions:
 ## Gotchas
 
 - Breathing does nothing on `scenes/main.tscn`. The main player has no breathe handling.
-- `tests/smoke_test.gd` checks the Input Map for move/jump/sprint/dodge and does **not** assert that `breathe` exists. Prove the hold-B path with `verify.sh drive breathing`, not with the smoke input-map loop.
-- The README controls table omits `B`. Do not treat that omission as a missing action; confirm `breathe` in `project.godot`.
+- `tests/smoke_test.gd` now asserts that the `breathe` Input Map action exists. Prove the hold-B path with `verify.sh drive breathing`; the smoke input-map loop only checks that the action is defined.
+- The README controls table lists `B`. Confirm `breathe` in `project.godot` if the hold-B path is in doubt.
 - Wind-in is 0.75 s. A tap of B is not enough for health to move.
 - Sprint, dodge, downed, and post-hit grace all block breathing. Holding B while sprinting is not a regen proof.
 - Breathing cannot refill to full health. Baseline cap is 70% of max. Safe-room heal is the path that can continue recovering.

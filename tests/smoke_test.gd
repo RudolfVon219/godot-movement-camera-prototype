@@ -217,7 +217,7 @@ func _walk_and_get_peak_height(start: Vector3, seconds: float, sprint: bool = fa
 func _run() -> void:
 	# --- Input map ---
 	for action: String in ["move_forward", "move_back", "move_left", "move_right", "jump",
-			"sprint", "toggle_profile", "respawn", "zoom_in", "zoom_out", "dodge"]:
+			"sprint", "toggle_profile", "respawn", "zoom_in", "zoom_out", "dodge", "breathe"]:
 		_check(InputMap.has_action(action), "input action defined: %s" % action)
 
 	# --- Scene loads ---
