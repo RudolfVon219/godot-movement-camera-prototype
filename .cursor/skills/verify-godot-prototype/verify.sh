@@ -96,10 +96,6 @@ pid_is_godot() {
   return 1
 }
 
-pid_alive() {
-  pid_is_godot "$1"
-}
-
 kill_godot_pid() {
   local pid="$1" i
   if ! pid_is_godot "$pid"; then
@@ -268,7 +264,7 @@ cmd_launch() {
       echo "WARNING  xdotool is unavailable; rendered readiness falls back to the engine banner plus a short wait. That fallback does not confirm a mapped window."
     fi
     for i in $(seq 1 60); do
-      if ! pid_alive "$pid"; then
+      if ! pid_is_godot "$pid"; then
         echo "rendered Godot exited early; log:" >&2
         cat "$RENDERED_LOG" >&2 || true
         die "rendered launch failed"
@@ -289,7 +285,7 @@ cmd_launch() {
       # The window title appears during the Godot splash. Wait until the splash
       # finishes and the first scene frames have rendered (llvmpipe is slow).
       sleep 3
-      if ! pid_alive "$pid"; then
+      if ! pid_is_godot "$pid"; then
         echo "rendered Godot exited during splash; log:" >&2
         cat "$RENDERED_LOG" >&2 || true
         die "rendered launch failed"
