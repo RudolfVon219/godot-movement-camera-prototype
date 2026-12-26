@@ -23,7 +23,7 @@ PACING_MEASURED_NOTE = (
 def sh(cmd: list[str]) -> str:
     try:
         return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
-    except Exception as exc:  # noqa: BLE001
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as exc:
         return "unavailable (%s)" % exc
 
 
