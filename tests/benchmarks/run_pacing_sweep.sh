@@ -30,7 +30,7 @@ ADAPTIVES="${ADAPTIVES:-on off}"
 DURATIONS="${DURATIONS:-180 110}"
 SCENARIO="${SCENARIO:-walk}"
 JOBS="${JOBS:-$(nproc)}"
-GATERROUTE_FLAG="${GATERROUTE_FLAG:---gateroute}"
+GATEROUTE_FLAG="${GATEROUTE_FLAG:---gateroute}"
 GODOT_TIMEOUT="${GODOT_TIMEOUT:-120}"
 
 cleanup_children() {
@@ -54,7 +54,7 @@ run_one() {
   local start end wall
   start="$(date +%s.%N)"
   set +e
-  run_godot --scenario="$SCENARIO" --seed="$seed" --duration="$duration" $GATERROUTE_FLAG \
+  run_godot --scenario="$SCENARIO" --seed="$seed" --duration="$duration" $GATEROUTE_FLAG \
     --profile="$profile" --adaptive="$adaptive" >"$log" 2>&1
   local status=$?
   set -e
@@ -92,7 +92,7 @@ PY
 }
 
 export -f run_one run_godot
-export GODOT ROOT OUT_DIR SCENARIO GATERROUTE_FLAG GODOT_TIMEOUT
+export GODOT ROOT OUT_DIR SCENARIO GATEROUTE_FLAG GODOT_TIMEOUT
 
 if [ "${1:-}" = "--determinism" ]; then
   mkdir -p "$OUT_DIR/determinism"
@@ -103,7 +103,7 @@ if [ "${1:-}" = "--determinism" ]; then
   det_fail=0
   for i in 1 2; do
     set +e
-    run_godot --scenario="$SCENARIO" --seed="$det_seed" --duration="$det_duration" $GATERROUTE_FLAG \
+    run_godot --scenario="$SCENARIO" --seed="$det_seed" --duration="$det_duration" $GATEROUTE_FLAG \
       --profile="$det_profile" --adaptive="$det_adaptive" \
       >"$OUT_DIR/determinism/run${i}.log" 2>&1
     status=$?
