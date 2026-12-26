@@ -18,12 +18,12 @@ const STRUGGLE_DAMAGE_PER_STEP := 1.0
 const STRUGGLE_HEALTH_FRACTION := 0.6
 ## Metres walked toward the goal per step while cruising (3 m/s, a little over the 2.5 m/s that counts as full progress).
 const CRUISE_METRES_PER_STEP := 0.3
-## While cruising, the survivor walks back to its start after passing this z, so it can keep approaching the goal.
-const CRUISE_RESET_Z := -100.0
+## While cruising, the survivor walks back to its start after passing Spawn6's z, so it can keep approaching the goal.
+const CRUISE_RESET_SPAWN := "SpawnPoints/Spawn6"
 ## The level a fresh director may sit at after the frames it ran while loading, and still count as the baseline.
 const BASELINE_TOLERANCE := 0.05
-## Where the survivor stands for the spawn checks: spawn points are in range from here.
-const SPAWN_CHECK_POSITION := Vector3(0.0, 0.1, -70.0)
+## The spawn checks stand the survivor on the route centre line (x=0) at Spawn4's z, where spawn points are in range.
+const SPAWN_CHECK_SPAWN := "SpawnPoints/Spawn4"
 ## Enemies a gate plans to send in the gate-size check.
 const PLANNED_GATE_ENEMIES := 8
 ## Spawns rolled per level in the brute-chance check.
@@ -43,6 +43,12 @@ func _check(condition: bool, message: String) -> void:
 	print("%s: %s" % ["PASS" if condition else "FAIL", message])
 	if not condition:
 		_failures += 1
+
+
+## Route centre line (x=0) at standing height, level with the named battlefield marker's z.
+func _centre_line_at(field: Node, marker_path: String) -> Vector3:
+	var marker := field.get_node(marker_path) as Marker3D
+	return Vector3(0.0, marker.global_position.y, marker.global_position.z)
 
 
 ## A fresh battlefield with the director ready to be stepped by hand. Returns [field, director, survivor].
@@ -72,9 +78,10 @@ func _struggle(director: Director, survivor: Survivor) -> void:
 ## Full health, walking steadily toward the goal for SESSION_SECONDS.
 func _cruise(director: Director, survivor: Survivor) -> void:
 	var start_z := survivor.global_position.z
+	var reset_z := _centre_line_at(survivor.get_parent(), CRUISE_RESET_SPAWN).z
 	for i in int(SESSION_SECONDS / STEP):
 		survivor.global_position.z -= CRUISE_METRES_PER_STEP
-		if survivor.global_position.z < CRUISE_RESET_Z:
+		if survivor.global_position.z < reset_z:
 			survivor.global_position.z = start_z
 			director._last_goal_distance = NAN
 		director._physics_process(STEP)
@@ -84,7 +91,7 @@ func _cruise(director: Director, survivor: Survivor) -> void:
 func _freeze(director: Director, survivor: Survivor, level: float) -> void:
 	director.adaptive = false
 	director.difficulty_level = level
-	survivor.global_position = SPAWN_CHECK_POSITION
+	survivor.global_position = _centre_line_at(survivor.get_parent(), SPAWN_CHECK_SPAWN)
 	director.stress = 0.0
 
 
@@ -182,7 +189,7 @@ func _run() -> void:
 			"brute chance lever: fewer brutes when easy, more when hard")
 
 	# Respawn/teleport must not be read as a huge retreat.
-	survivor.global_position = Vector3(0.0, 0.1, -100.0)
+	survivor.global_position = _centre_line_at(field, CRUISE_RESET_SPAWN)
 	director._last_goal_distance = NAN
 	for i in 20:
 		survivor.global_position.z -= 0.3
@@ -204,7 +211,7 @@ func _run() -> void:
 	director.hide_spawns_from_camera = true
 	director.min_spawn_distance = 0.0
 	director.max_spawn_distance = 500.0
-	survivor.global_position = Vector3(0.0, 0.1, -70.0)
+	survivor.global_position = _centre_line_at(field, SPAWN_CHECK_SPAWN)
 	survivor.reset_physics_interpolation()
 	var rig: CameraRig = field.get_node("CameraRig")
 	rig.rotation.y = 0.0
