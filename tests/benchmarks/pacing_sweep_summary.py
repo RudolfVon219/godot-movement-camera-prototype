@@ -11,16 +11,114 @@ import argparse
 import json
 import math
 import os
+import re
 import statistics
 import sys
 from collections import defaultdict
 from typing import Any
 
 
-# Route layout from scenes/battlefield.tscn (z decreases toward the safe room).
-GATE_Z = [("gate1", -44.5), ("gate2", -72.0), ("gate3", -113.5)]
-SAFE_Z = -125.75
-START_Z = 6.0
+BATTLEFIELD_SCENE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scenes", "battlefield.tscn")
+
+
+def _node_props(scene_text: str, name: str, parent: str) -> list[str]:
+    """Property lines of the node with exactly this name and parent path."""
+    header = re.compile(r'^\[node name="%s"(?:\s[^\]]*)?\sparent="%s"(?:\s|\])' % (re.escape(name), re.escape(parent)))
+    lines = scene_text.splitlines()
+    for i, line in enumerate(lines):
+        if not header.match(line):
+            continue
+        props = []
+        for follow in lines[i + 1:]:
+            if follow.startswith("["):
+                break
+            props.append(follow)
+        return props
+    raise ValueError("node %s under %s not found in %s" % (name, parent, BATTLEFIELD_SCENE))
+
+
+def _local_z(props: list[str], label: str, missing_is_origin: bool) -> float:
+    """Local z from `transform = Transform3D(...)` or `position = Vector3(...)`."""
+    for line in props:
+        m = re.match(r"transform\s*=\s*Transform3D\((.*)\)\s*$", line)
+        if m:
+            parts = [p.strip() for p in m.group(1).split(",")]
+            if len(parts) != 12:
+                raise ValueError("node %s has a malformed Transform3D" % label)
+            return float(parts[11])
+        m = re.match(r"position\s*=\s*Vector3\((.*)\)\s*$", line)
+        if m:
+            parts = [p.strip() for p in m.group(1).split(",")]
+            if len(parts) != 3:
+                raise ValueError("node %s has a malformed Vector3" % label)
+            return float(parts[2])
+    if missing_is_origin:
+        return 0.0  # Godot omits an identity transform
+    raise ValueError("node %s has neither transform nor position" % label)
+
+
+def _parent_is_untransformed_in_z(props: list[str]) -> bool:
+    """True if the parent adds no z offset, rotation or scale (identity basis, origin z 0)."""
+    for line in props:
+        m = re.match(r"transform\s*=\s*Transform3D\((.*)\)\s*$", line)
+        if m:
+            parts = [float(p) for p in m.group(1).split(",")]
+            if len(parts) != 12 or parts[:9] != [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] or parts[11] != 0.0:
+                return False
+            continue
+        m = re.match(r"position\s*=\s*Vector3\((.*)\)\s*$", line)
+        if m:
+            parts = [p.strip() for p in m.group(1).split(",")]
+            if len(parts) != 3 or float(parts[2]) != 0.0:
+                return False
+            continue
+        if re.match(r"(rotation|rotation_degrees|scale)\s*=", line):
+            return False
+    return True
+
+
+def _scene_node_z(scene_text: str, name: str, parent: str) -> float:
+    """World z of the named node. Requires every ancestor up to the scene root to be untransformed in z."""
+    z = _local_z(_node_props(scene_text, name, parent), "%s under %s" % (name, parent), missing_is_origin=False)
+    path = parent
+    while True:
+        if path == ".":
+            props = _root_props(scene_text)
+            label = "scene root"
+        else:
+            parent_name = path.rsplit("/", 1)[-1]
+            grandparent = path.rsplit("/", 1)[0] if "/" in path else "."
+            props = _node_props(scene_text, parent_name, grandparent)
+            label = path
+        if not _parent_is_untransformed_in_z(props):
+            raise ValueError("ancestor %s of %s is transformed; local z is not world z" % (label, name))
+        if path == ".":
+            return z
+        path = path.rsplit("/", 1)[0] if "/" in path else "."
+
+
+def _root_props(scene_text: str) -> list[str]:
+    lines = scene_text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("[node ") and " parent=" not in line:
+            props = []
+            for follow in lines[i + 1:]:
+                if follow.startswith("["):
+                    break
+                props.append(follow)
+            return props
+    raise ValueError("scene root not found in %s" % BATTLEFIELD_SCENE)
+
+
+def _route_layout() -> tuple[list[tuple[str, float]], float, float]:
+    with open(BATTLEFIELD_SCENE, encoding="utf-8") as f:
+        text = f.read()
+    gates = [(g.lower(), _scene_node_z(text, g, "Gates")) for g in ("Gate1", "Gate2", "Gate3")]
+    return gates, _scene_node_z(text, "SafeRoom", "."), _scene_node_z(text, "Survivor", ".")
+
+
+# Route layout read from scenes/battlefield.tscn, the single source of truth.
+GATE_Z, SAFE_Z, START_Z = _route_layout()
 
 
 def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float, float]:
