@@ -11,16 +11,42 @@ import argparse
 import json
 import math
 import os
+import re
 import statistics
 import sys
 from collections import defaultdict
 from typing import Any
 
 
-# Route layout from scenes/battlefield.tscn (z decreases toward the safe room).
-GATE_Z = [("gate1", -44.5), ("gate2", -72.0), ("gate3", -113.5)]
-SAFE_Z = -125.75
-START_Z = 6.0
+BATTLEFIELD_SCENE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scenes", "battlefield.tscn")
+
+
+def _scene_node_z(scene_text: str, name: str, parent: str) -> float:
+    """z of the named node in a .tscn file. Gates, SafeRoom and Survivor sit under untransformed parents, so this is world z."""
+    header = re.compile(r'^\[node name="%s"[^\]]*parent="%s"' % (re.escape(name), re.escape(parent)))
+    lines = scene_text.splitlines()
+    for i, line in enumerate(lines):
+        if not header.match(line):
+            continue
+        for follow in lines[i + 1:]:
+            if follow.startswith("["):
+                break
+            m = re.match(r"transform = Transform3D\((.*?)\)\s*$", follow)
+            if m:
+                return float(m.group(1).split(",")[-1])
+        return 0.0  # no transform means the origin
+    raise ValueError("node %s under %s not found in %s" % (name, parent, BATTLEFIELD_SCENE))
+
+
+def _route_layout() -> tuple[list[tuple[str, float]], float, float]:
+    with open(BATTLEFIELD_SCENE, encoding="utf-8") as f:
+        text = f.read()
+    gates = [(g.lower(), _scene_node_z(text, g, "Gates")) for g in ("Gate1", "Gate2", "Gate3")]
+    return gates, _scene_node_z(text, "SafeRoom", "."), _scene_node_z(text, "Survivor", ".")
+
+
+# Route layout read from scenes/battlefield.tscn, the single source of truth.
+GATE_Z, SAFE_Z, START_Z = _route_layout()
 
 
 def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float, float]:
