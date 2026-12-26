@@ -6,17 +6,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-GODOT="${GODOT:-}"
-if [ -z "$GODOT" ]; then
-  if command -v godot >/dev/null 2>&1; then
-    GODOT="$(command -v godot)"
-  elif [ -x "$HOME/bin/godot" ]; then
-    GODOT="$HOME/bin/godot"
-  else
-    echo "godot not found; set GODOT=" >&2
-    exit 1
-  fi
-fi
+source "$(dirname "${BASH_SOURCE[0]}")/bench_common.sh"
+benchmark_resolve_godot
+BENCH_COMMON="$ROOT/tests/benchmarks/bench_common.sh"
+export BENCH_COMMON
 
 OUT_DIR="${OUT_DIR:-$ROOT/tests/benchmarks/out/perf}"
 COUNTS="${COUNTS:-5 10 20 40 80}"
@@ -29,13 +22,7 @@ ABLATION_MODES="${ABLATION_MODES:-enemy nav ally director noise collision}"
 SEED="${SEED:-1}"
 GODOT_TIMEOUT="${GODOT_TIMEOUT:-120}"
 
-cleanup_children() {
-  local pid
-  for pid in $(jobs -p); do
-    kill "$pid" 2>/dev/null || true
-  done
-}
-trap cleanup_children EXIT INT TERM
+trap benchmark_cleanup_children EXIT INT TERM
 
 rm -rf "$OUT_DIR/runs"
 mkdir -p "$OUT_DIR/runs"
@@ -79,16 +66,17 @@ run_one() {
   wait "$timeout_pid" || status=$?
   wait "$sampler" || true
   python3 - "$log" "$rsslog" "$json" "$status" "$enemies" "$ablate" "$repeat" <<'PY'
-import json, sys, re
+import json, os, subprocess, sys, re
 log_path, rss_path, json_path, status, enemies, ablate, repeat = sys.argv[1:]
 text = open(log_path, encoding="utf-8", errors="replace").read()
 perf = None
-errors = []
+scan = subprocess.run([os.environ["BENCH_COMMON"], "errors", log_path], capture_output=True, text=True)
+if scan.returncode not in (0, 1):
+    raise RuntimeError("error scan failed for %s: exit %s: %s" % (log_path, scan.returncode, scan.stderr.strip()))
+errors = scan.stdout.splitlines()
 for line in text.splitlines():
     if line.startswith("PERF "):
         perf = json.loads(line[len("PERF "):])
-    if line.startswith("SCRIPT ERROR") or line.startswith("ERROR:"):
-        errors.append(line)
 rss_vals = []
 hwm_vals = []
 try:
