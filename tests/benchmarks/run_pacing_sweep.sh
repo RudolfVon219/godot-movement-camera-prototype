@@ -11,17 +11,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-GODOT="${GODOT:-}"
-if [ -z "$GODOT" ]; then
-  if command -v godot >/dev/null 2>&1; then
-    GODOT="$(command -v godot)"
-  elif [ -x "$HOME/bin/godot" ]; then
-    GODOT="$HOME/bin/godot"
-  else
-    echo "godot not found; set GODOT=" >&2
-    exit 1
-  fi
-fi
+source "$(dirname "${BASH_SOURCE[0]}")/bench_common.sh"
+benchmark_resolve_godot
+BENCH_COMMON="$ROOT/tests/benchmarks/bench_common.sh"
+export BENCH_COMMON
 
 OUT_DIR="${OUT_DIR:-$ROOT/tests/benchmarks/out/pacing}"
 SEEDS="${SEEDS:-$(seq 1 80)}"
@@ -33,13 +26,7 @@ JOBS="${JOBS:-$(nproc)}"
 GATERROUTE_FLAG="${GATERROUTE_FLAG:---gateroute}"
 GODOT_TIMEOUT="${GODOT_TIMEOUT:-120}"
 
-cleanup_children() {
-  local pid
-  for pid in $(jobs -p); do
-    kill "$pid" 2>/dev/null || true
-  done
-}
-trap cleanup_children EXIT INT TERM
+trap benchmark_cleanup_children EXIT INT TERM
 
 run_godot() {
   timeout --signal=TERM --kill-after=5 "$GODOT_TIMEOUT" \
@@ -61,16 +48,14 @@ run_one() {
   end="$(date +%s.%N)"
   wall="$(python3 -c "print(round(float('$end') - float('$start'), 4))")"
   python3 - "$log" "$json" "$status" "$wall" "$profile" "$adaptive" "$seed" "$duration" "$SCENARIO" <<'PY'
-import json, sys
+import json, os, subprocess, sys
 log_path, json_path, status, wall, profile, adaptive, seed, duration, scenario = sys.argv[1:]
 text = open(log_path, encoding="utf-8", errors="replace").read()
 result = None
-errors = []
+errors = subprocess.run([os.environ["BENCH_COMMON"], "errors", log_path], capture_output=True, text=True).stdout.splitlines()
 for line in text.splitlines():
     if line.startswith("RESULT "):
         result = json.loads(line[len("RESULT "):])
-    if line.startswith("SCRIPT ERROR") or line.startswith("ERROR:"):
-        errors.append(line)
 payload = {
     "ok": result is not None and int(status) == 0 and not errors,
     "exit_code": int(status),
@@ -92,7 +77,7 @@ PY
 }
 
 export -f run_one run_godot
-export GODOT ROOT OUT_DIR SCENARIO GATERROUTE_FLAG GODOT_TIMEOUT
+export GODOT ROOT OUT_DIR SCENARIO BENCH_COMMON GATERROUTE_FLAG GODOT_TIMEOUT
 
 if [ "${1:-}" = "--determinism" ]; then
   mkdir -p "$OUT_DIR/determinism"
@@ -112,7 +97,7 @@ if [ "${1:-}" = "--determinism" ]; then
       echo "DETERMINISM FAILED: run ${i} Godot exit=${status}" >&2
       det_fail=1
     fi
-    if grep -E '^(SCRIPT ERROR|ERROR:)' "$OUT_DIR/determinism/run${i}.log"; then
+    if benchmark_log_errors "$OUT_DIR/determinism/run${i}.log"; then
       echo "DETERMINISM FAILED: run ${i} reported SCRIPT ERROR or ERROR lines" >&2
       det_fail=1
     fi
