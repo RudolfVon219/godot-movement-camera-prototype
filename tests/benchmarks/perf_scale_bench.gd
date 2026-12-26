@@ -12,6 +12,13 @@ extends SceneTree
 
 const BATTLEFIELD := preload("res://scenes/battlefield.tscn")
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
+## Enemies are placed on rings around the survivor: radius RING_BASE_RADIUS + (i % RING_COUNT) * RING_RADIUS_STEP,
+## shifted RING_AHEAD metres down the route (-Z).
+const RING_BASE_RADIUS := 8.0
+const RING_RADIUS_STEP := 1.4
+const RING_COUNT := 5
+const RING_AHEAD := 6.0
+const ENEMY_SPAWN_HEIGHT := 0.1
 
 var enemy_count := 5
 var warmup_frames := 60
@@ -103,8 +110,8 @@ func _place_enemies(field: Node, survivor: Node3D) -> void:
 		container.add_child(enemy)
 		# Ring around the survivor so bodies stay active without stacking on one point.
 		var angle := TAU * float(i) / float(maxi(enemy_count, 1))
-		var radius := 8.0 + float(i % 5) * 1.4
-		enemy.global_position = origin + Vector3(cos(angle) * radius, 0.1, sin(angle) * radius - 6.0)
+		var radius := RING_BASE_RADIUS + float(i % RING_COUNT) * RING_RADIUS_STEP
+		enemy.global_position = origin + Vector3(cos(angle) * radius, ENEMY_SPAWN_HEIGHT, sin(angle) * radius - RING_AHEAD)
 		enemy.hearing_multiplier = 1.0
 
 
