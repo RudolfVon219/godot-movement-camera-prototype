@@ -70,7 +70,10 @@ import json, os, subprocess, sys, re
 log_path, rss_path, json_path, status, enemies, ablate, repeat = sys.argv[1:]
 text = open(log_path, encoding="utf-8", errors="replace").read()
 perf = None
-errors = subprocess.run([os.environ["BENCH_COMMON"], "errors", log_path], capture_output=True, text=True).stdout.splitlines()
+scan = subprocess.run([os.environ["BENCH_COMMON"], "errors", log_path], capture_output=True, text=True)
+if scan.returncode not in (0, 1):
+    raise RuntimeError("error scan failed for %s: exit %s: %s" % (log_path, scan.returncode, scan.stderr.strip()))
+errors = scan.stdout.splitlines()
 for line in text.splitlines():
     if line.startswith("PERF "):
         perf = json.loads(line[len("PERF "):])

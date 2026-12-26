@@ -27,7 +27,7 @@ benchmark_cleanup_children() {
 
 # Prints the SCRIPT ERROR / ERROR: lines in a Godot log; succeeds only if there is at least one.
 benchmark_log_errors() {
-  grep -E '^(SCRIPT ERROR|ERROR):' "$1"
+  grep -aE '^(SCRIPT ERROR|ERROR):' "$1"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
