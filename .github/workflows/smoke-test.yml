@@ -105,6 +105,9 @@ jobs:
       - name: Run bot route-following checks
         run: tests/run_godot_test.sh route_test.gd
 
+      - name: Run crowd avoidance checks
+        run: tests/run_godot_test.sh crowd_arena_test.gd
+
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot
 
