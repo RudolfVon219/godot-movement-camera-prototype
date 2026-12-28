@@ -39,6 +39,8 @@ const MODEL_FORWARD: Vector3 = Vector3.FORWARD
 ## How fast the body turns toward where it is going (rad/s).
 @export_range(0.1, 40.0, 0.1) var turn_rate: float = 5.0
 @export_range(0.0, 100.0, 0.1) var gravity: float = 20.0
+## Lets this body steer around nearby enemies and allies (RVO). Turn off to compare against no avoidance.
+@export var crowd_avoidance: bool = true
 
 @export_group("Perception")
 ## How far it can see a target (m).
@@ -116,6 +118,7 @@ var _last_nav_target: Vector3 = Vector3.INF
 var _spring_left: float = -1.0
 var _growl_left: float = 0.0
 var _visual_base_scale: Vector3 = Vector3.ONE
+var _crowd: CrowdAgent
 
 
 func _ready() -> void:
@@ -126,6 +129,10 @@ func _ready() -> void:
 	_tell.visible = false
 	_strike_zone.visible = false
 	_visual_base_scale = _visual.scale
+	_crowd = CrowdAgent.new()
+	# Avoidance never returns more than max_speed, so allow the fastest horizontal move (the strike lunge).
+	_crowd.setup(_agent, maxf(chase_speed, lunge_speed))
+	_crowd.safe_velocity_ready.connect(_on_safe_velocity)
 	_enter(State.PATROL if _has_patrol() else State.IDLE)
 
 
@@ -147,6 +154,27 @@ func _physics_process(delta: float) -> void:
 		State.RECOVER: _process_recover(delta)
 		State.STAGGER: _process_stagger(delta)
 		State.DEAD: _brake(delta)
+	if _crowd_active():
+		_crowd.submit(Vector3(velocity.x, 0.0, velocity.z))
+	else:
+		move_and_slide()
+
+
+## Avoidance runs for living, awake enemies once the navigation map exists. AMBUSH and DEAD
+## bodies do not move on their own, and STRIKE keeps its authored lunge on the direct path.
+func _crowd_active() -> bool:
+	if _crowd == null or not crowd_avoidance or state in [State.AMBUSH, State.DEAD, State.STRIKE]:
+		if _crowd != null:
+			_crowd.set_enabled(false)
+		return false
+	_crowd.set_enabled(true)
+	return _navigation_ready() and _crowd.is_active()
+
+
+## Avoidance result, delivered in the same physics tick as the submit.
+func _on_safe_velocity(safe_velocity: Vector3) -> void:
+	velocity.x = safe_velocity.x
+	velocity.z = safe_velocity.z
 	move_and_slide()
 
 

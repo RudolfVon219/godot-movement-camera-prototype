@@ -23,6 +23,8 @@ const MODEL_FORWARD: Vector3 = Vector3.FORWARD
 @export_range(0.5, 200.0, 0.5) var acceleration: float = 25.0
 @export_range(0.1, 40.0, 0.1) var turn_rate: float = 10.0
 @export_range(0.0, 100.0, 0.1) var gravity: float = 20.0
+## Lets this body steer around nearby enemies and allies (RVO). Turn off to compare against no avoidance.
+@export var crowd_avoidance: bool = true
 ## Stays roughly this far from the leader (m).
 @export_range(0.5, 30.0, 0.1) var follow_distance: float = 3.5
 
@@ -76,6 +78,7 @@ var _tracer_left: float = 0.0
 var _revive_progress: float = 0.0
 var _down_left: float = 0.0
 var _last_nav_target: Vector3 = Vector3.INF
+var _crowd: CrowdAgent
 var _clock: float = 0.0
 var _ready_at: Dictionary = {} # enemy instance id -> time the first shot is allowed
 var _revive_wait: float = 0.0
@@ -88,6 +91,9 @@ func _ready() -> void:
 	health.died.connect(_on_died)
 	_tracer.top_level = true
 	_tracer.visible = false
+	_crowd = CrowdAgent.new()
+	_crowd.setup(_agent, move_speed)
+	_crowd.safe_velocity_ready.connect(_on_safe_velocity)
 
 
 func _physics_process(delta: float) -> void:
@@ -112,6 +118,28 @@ func _physics_process(delta: float) -> void:
 			_update_weapon()
 		State.REVIVE:
 			_update_revive(delta)
+	if _crowd_active():
+		_crowd.submit(Vector3(velocity.x, 0.0, velocity.z))
+	else:
+		move_and_slide()
+
+
+## Avoidance runs while the ally is on its feet and the navigation map exists. A DOWNED ally
+## lies still, so it leaves the avoidance simulation and moves on the direct path.
+func _crowd_active() -> bool:
+	if _crowd == null:
+		return false
+	if state == State.DOWNED or not crowd_avoidance:
+		_crowd.set_enabled(false)
+		return false
+	_crowd.set_enabled(true)
+	return NavigationServer3D.map_get_iteration_id(_agent.get_navigation_map()) > 0 and _crowd.is_active()
+
+
+## Avoidance result, delivered in the same physics tick as the submit.
+func _on_safe_velocity(safe_velocity: Vector3) -> void:
+	velocity.x = safe_velocity.x
+	velocity.z = safe_velocity.z
 	move_and_slide()
 
 
