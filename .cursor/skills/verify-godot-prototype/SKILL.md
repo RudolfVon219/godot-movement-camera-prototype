@@ -183,7 +183,7 @@ Kill only processes this run started. Never kill by process name (`godot`, `Godo
 Cleanup:
 
 - Reads `$VERIFY_SCRATCH_DIR/pids` and kills a recorded pid only when `/proc/<pid>/cmdline` is Godot
-- Removes harness logs the drive wrote into the checkout (`smoke_test.log`, `profile_test.log`, `difficulty_test.log`, `director_test.log`, `breathing_test.log`, `route_test.log`)
+- Removes harness logs the drive wrote into the checkout (`smoke_test.log`, `profile_test.log`, `difficulty_test.log`, `director_test.log`, `breathing_test.log`, `route_test.log`, `crowd_arena_test.log`)
 - If a rendered log exists, copies `rendered.log` into `$VERIFY_EVIDENCE_DIR`, creating that directory if needed
 - Removes `$VERIFY_SCRATCH_DIR`
 - Retains `$VERIFY_EVIDENCE_DIR` when it exists

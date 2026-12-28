@@ -81,6 +81,8 @@ func _run() -> void:
 		same = same and h == hashes[0]
 	_check(same, "%d repeated avoidance runs give identical per-tick enemy positions" % DETERMINISM_REPEATS)
 
+	await _check_allies()
+	await _check_missed_callback()
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
 	else:
@@ -207,3 +209,161 @@ func _simulate(avoidance: bool) -> Dictionary:
 	await physics_frame
 	await physics_frame
 	return result
+
+
+## Allies in the mixed crowd check.
+const ALLY_COUNT := 2
+## Ticks the mixed crowd runs (6 s at 60 Hz).
+const MIXED_TICKS := 360
+## Seconds the allies remember nothing special; hunt memory long enough to cover the run.
+const HUNT_MEMORY := 1000.0
+## Horizontal speed given to a body when a missed avoidance callback is simulated (m/s).
+const MISSED_SPEED := 3.0
+## Minimum horizontal distance a flushed missed tick must cover (m).
+const MIN_FLUSH_DISTANCE := 0.01
+
+
+func _check_allies() -> void:
+	var field: Node = BATTLEFIELD.instantiate()
+	root.add_child(field)
+	var director := field.get_node("Director")
+	director.set("active", false)
+	director.set_physics_process(false)
+	for n in field.get_node("Enemies").get_children():
+		n.queue_free()
+	var survivor := field.get_node("Survivor") as Node3D
+	survivor.set_physics_process(false)
+	var allies: Array[AllyFighter] = []
+	for n in field.get_node("Allies").get_children():
+		allies.append(n as AllyFighter)
+	await physics_frame
+	await physics_frame
+	# Send the survivor down the route so both allies follow it through the enemies.
+	survivor.global_position = Vector3(0.0, STAND_Y, ARENA_Z - 16.0)
+	var enemies: Array[Enemy] = []
+	for i in CROWD_SIZE:
+		var side := -1.0 if i < CROWD_SIZE / 2 else 1.0
+		var k := i % (CROWD_SIZE / 2)
+		var col := float(k % GRID_COLUMNS) - float(GRID_COLUMNS - 1) * 0.5
+		var e: Enemy = (BRUTE if i % 6 == 5 else ENEMY).instantiate()
+		field.get_node("Enemies").add_child(e)
+		e.global_position = Vector3(col * GRID_SPACING + side * 0.6, STAND_Y, ARENA_Z + side * 3.0)
+		e.reset_physics_interpolation()
+		enemies.append(e)
+	for _s in SETTLE_TICKS:
+		await physics_frame
+	for e in enemies:
+		e.hunt(survivor, HUNT_MEMORY)
+	var ally_start: Array[Vector3] = []
+	for a in allies:
+		ally_start.append(a.global_position)
+
+	var ally_enemy_pf := 0
+	var ally_ally_pf := 0
+	var bodies: Array[Node3D] = []
+	for e in enemies:
+		bodies.append(e)
+	for a in allies:
+		bodies.append(a)
+	for _t in MIXED_TICKS:
+		await physics_frame
+		await process_frame
+		for a in allies:
+			for e in enemies:
+				if _xz_distance(a, e) < _radius_of(a) + _radius_of(e):
+					ally_enemy_pf += 1
+		if allies.size() >= ALLY_COUNT and _xz_distance(allies[0], allies[1]) < _radius_of(allies[0]) + _radius_of(allies[1]):
+			ally_ally_pf += 1
+	var ally_moved := 0.0
+	for i in allies.size():
+		ally_moved += _xz_distance_to(allies[i], ally_start[i])
+	print("ALLIES count=%d moved_total=%.2f m ally_enemy_overlap_pf=%d ally_ally_overlap_pf=%d" % [allies.size(), ally_moved, ally_enemy_pf, ally_ally_pf])
+	_check(allies.size() == ALLY_COUNT, "mixed crowd has %d allies (got %d)" % [ALLY_COUNT, allies.size()])
+	_check(ally_moved > 1.0, "allies moved while avoiding the crowd (%.2f m total)" % ally_moved)
+	var following_avoid := true
+	for a in allies:
+		following_avoid = following_avoid and _agent_of(a).avoidance_enabled
+	_check(following_avoid, "moving allies keep avoidance enabled")
+
+	# Down one ally: it must leave avoidance and keep ticking on the direct path.
+	var downed := allies[0]
+	var health := downed.get_node("Health") as Health
+	health.apply_damage(health.max_health)
+	await physics_frame
+	await physics_frame
+	await process_frame
+	var down_pos := downed.global_position
+	var down_y := downed.global_position.y
+	for _t in SETTLE_TICKS:
+		await physics_frame
+		await process_frame
+	print("DOWNED state=%s avoidance=%s pending=%s dy=%.4f" % [downed.get_state_name(), _agent_of(downed).avoidance_enabled, downed._crowd.is_pending(), downed.global_position.y - down_y])
+	_check(downed.state == AllyFighter.State.DOWNED, "ally enters DOWNED after losing all health")
+	_check(not _agent_of(downed).avoidance_enabled, "DOWNED ally disables avoidance")
+	_check(not downed._crowd.is_pending(), "DOWNED ally has no unanswered avoidance submit")
+	_check(absf(downed.global_position.y - down_y) < 0.05 and downed.global_position.y > -1.0, "DOWNED ally stays on the floor (direct path still moves it)")
+	_check(_xz_distance_to(downed, down_pos) < 0.5, "DOWNED ally stays in place horizontally")
+	field.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+func _xz_distance(a: Node3D, b: Node3D) -> float:
+	return Vector2(a.global_position.x - b.global_position.x, a.global_position.z - b.global_position.z).length()
+
+
+func _xz_distance_to(a: Node3D, p: Vector3) -> float:
+	return Vector2(a.global_position.x - p.x, a.global_position.z - p.z).length()
+
+
+## Simulates a missed velocity_computed callback on one enemy and one ally: the avoidance result
+## is dropped for one tick, and the next physics tick must flush the move and clear the flag.
+func _check_missed_callback() -> void:
+	var field: Node = BATTLEFIELD.instantiate()
+	root.add_child(field)
+	var director := field.get_node("Director")
+	director.set("active", false)
+	director.set_physics_process(false)
+	for n in field.get_node("Enemies").get_children():
+		n.queue_free()
+	var enemy := ENEMY.instantiate() as Enemy
+	field.get_node("Enemies").add_child(enemy)
+	enemy.global_position = Vector3(0.0, STAND_Y, ARENA_Z)
+	var ally := field.get_node("Allies/Ally1") as AllyFighter
+	await physics_frame
+	for _s in SETTLE_TICKS:
+		await physics_frame
+	await _check_missed_for(enemy, enemy._crowd, "enemy")
+	await _check_missed_for(ally, ally._crowd, "ally")
+	field.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+func _check_missed_for(body: CharacterBody3D, crowd: CrowdAgent, label: String) -> void:
+	var agent := _agent_of(body)
+	# Stop the callback from reaching CrowdAgent, so the submit stays unanswered.
+	agent.velocity_computed.disconnect(crowd._on_velocity_computed)
+	body.set_physics_process(false)
+	var before := body.global_position
+	crowd.submit(Vector3(MISSED_SPEED, 0.0, 0.0))
+	await physics_frame
+	await process_frame
+	var stuck := _xz_distance_to(body, before)
+	_check(crowd.is_pending(), "%s: dropped avoidance callback leaves the submit pending" % label)
+	_check(stuck < MIN_FLUSH_DISTANCE, "%s: body did not move on the tick whose callback was dropped (%.4f m)" % [label, stuck])
+	# Keep avoidance off for the recovery tick so it cannot submit again; the flush must clear the flag.
+	body.set("crowd_avoidance", false)
+	body.set_physics_process(true)
+	await physics_frame
+	await process_frame
+	var flushed := _xz_distance_to(body, before)
+	var cleared := not crowd.is_pending()
+	print("MISSED %s stuck=%.4f m after_flush=%.4f m pending_after_flush=%s" % [label, stuck, flushed, crowd.is_pending()])
+	_check(flushed >= MIN_FLUSH_DISTANCE, "%s: next physics tick flushed the missed move (%.4f m)" % [label, flushed])
+	_check(cleared, "%s: flush cleared the pending flag" % label)
+	body.set("crowd_avoidance", true)
+	agent.velocity_computed.connect(crowd._on_velocity_computed)
+	await physics_frame
+	await process_frame
+	_check(not crowd.is_pending() and agent.avoidance_enabled, "%s: avoidance answers again on later ticks" % label)

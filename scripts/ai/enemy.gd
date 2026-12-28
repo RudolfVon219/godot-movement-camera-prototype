@@ -137,6 +137,7 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_flush_missed_avoidance()
 	_state_time += delta
 	_poise_timer = maxf(0.0, _poise_timer - delta)
 	if _poise_timer <= 0.0:
@@ -157,6 +158,16 @@ func _physics_process(delta: float) -> void:
 	if _crowd_active():
 		_crowd.submit(Vector3(velocity.x, 0.0, velocity.z))
 	else:
+		move_and_slide()
+
+
+## If last tick submitted to avoidance but velocity_computed never arrived, finish that tick now
+## with the velocity it wanted, so a missed callback can never freeze the body or drop gravity.
+func _flush_missed_avoidance() -> void:
+	if _crowd != null and _crowd.is_pending():
+		var desired := _crowd.take_pending()
+		velocity.x = desired.x
+		velocity.z = desired.z
 		move_and_slide()
 
 

@@ -21,6 +21,8 @@ signal safe_velocity_ready(safe_velocity: Vector3)
 var _agent: NavigationAgent3D
 ## True between submit() and its velocity_computed callback.
 var _pending: bool = false
+## Horizontal velocity of the last submit(), used by the owner if the callback never arrives.
+var _pending_velocity: Vector3 = Vector3.ZERO
 
 
 ## Turns avoidance on for `agent` and applies the tuned preset. `max_speed` must be at
@@ -45,17 +47,29 @@ func is_active() -> bool:
 func set_enabled(on: bool) -> void:
 	if _agent != null and _agent.avoidance_enabled != on:
 		_agent.avoidance_enabled = on
+	if not on:
+		# A disabled agent gets no callback; the owner moves on the direct path instead.
+		_pending = false
 
 
 ## Hands the desired velocity to avoidance. The safe velocity arrives via safe_velocity_ready.
 func submit(desired: Vector3) -> void:
 	_pending = true
-	_agent.set_velocity(Vector3(desired.x, 0.0, desired.z))
+	_pending_velocity = Vector3(desired.x, 0.0, desired.z)
+	_agent.set_velocity(_pending_velocity)
 
 
 ## True if a submitted velocity has not been answered yet (the callback did not fire).
 func is_pending() -> bool:
 	return _pending
+
+
+## Returns the last submitted horizontal velocity and clears the pending flag. The owner calls
+## this at the start of the next physics tick when is_pending() is still true, meaning the
+## velocity_computed callback never arrived, so that tick's move_and_slide() still happens.
+func take_pending() -> Vector3:
+	_pending = false
+	return _pending_velocity
 
 
 func _on_velocity_computed(safe_velocity: Vector3) -> void:
