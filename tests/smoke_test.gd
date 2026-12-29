@@ -402,7 +402,7 @@ func _test_hud_help() -> void:
 		var actions := PackedStringArray(line.slice(1))
 		if actions.is_empty():
 			continue
-		var keys := Hud.keys_text(actions)
+		var keys := Hud.help_keys(actions)
 		_check(help.contains("%s  %s" % [keys, line[0]]), "HUD help lists %s under %s" % [line[0], keys])
 		documented.append(line)
 	for line in documented:

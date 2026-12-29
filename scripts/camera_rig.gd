@@ -22,6 +22,8 @@ extends Node3D
 @export_group("Gamepad look")
 ## Turn speed (rad/s) at full right-stick deflection. Mouse look is unchanged.
 @export_range(0.1, 10.0, 0.1) var gamepad_look_speed: float = 2.5
+## By default, right-stick look pauses while a GUI control (such as a menu button) has focus.
+@export var gamepad_look_when_ui_focused: bool = false
 
 @export_group("Zoom")
 ## Closest zoom (m). Raising it past max_distance raises max_distance too.
@@ -93,7 +95,7 @@ func _process(delta: float) -> void:
 	_arm.spring_length = lerpf(_arm.spring_length, _desired_distance, 1.0 - exp(-zoom_smoothing * delta))
 	# Right stick look. The stick actions carry the deadzone; get_vector is zero at rest.
 	var stick := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
-	if stick != Vector2.ZERO:
+	if stick != Vector2.ZERO and (gamepad_look_when_ui_focused or get_viewport().gui_get_focus_owner() == null):
 		look(stick * gamepad_look_speed * delta)
 
 

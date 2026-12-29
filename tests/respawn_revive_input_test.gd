@@ -1677,6 +1677,116 @@ func _check_gamepad_play() -> void:
 	_check(camera_source.contains("event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED")
 			and camera_source.contains("look(motion.relative * mouse_sensitivity)"),
 		"B5: CameraRig still turns the camera from captured mouse motion")
+	# General help lists keyboard, mouse and gamepad controls together.
+	var hud := main.get_node("Hud") as Hud
+	var help_label := hud.get_node("%HelpLabel") as Label
+	var help := help_label.text.split("\n")
+	var expected_help := PackedStringArray([
+		"W/Up, S/Down, A/Left, D/Right / Left stick  Move",
+		"Shift / LB  Sprint",
+		"Space / A  Jump",
+		"Tab / Back  Toggle heavy / light movement",
+		"Mouse / right stick  Look around",
+		"Mouse Wheel Up, Mouse Wheel Down / D-pad Up/Down  Zoom camera",
+		"E / X  Revive ally (battlefield)",
+		"R / Start  Respawn",
+		"Escape  Release mouse (click to capture)",
+	])
+	for expected: String in expected_help:
+		_check(help.has(expected), "B5: HUD help shows \"%s\"" % expected)
+	var panels := help_label.get_parent() as Control
+	# Headless windows are tiny, so compare with the project's configured window size.
+	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
+	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
+	var viewport_size := Vector2(width, height)
+	_check(panels.get_combined_minimum_size().x <= viewport_size.x - 32.0
+			and panels.get_combined_minimum_size().y <= viewport_size.y - 32.0,
+		"B5: HUD help fits the viewport (%s in %s)" % [panels.get_combined_minimum_size(), viewport_size])
+	var pad_jump := InputEventJoypadButton.new()
+	pad_jump.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	var old_jump := InputMap.action_get_events("jump")
+	for event in old_jump:
+		if event is InputEventJoypadButton:
+			InputMap.action_erase_event("jump", event)
+	InputMap.action_add_event("jump", pad_jump)
+	_check(hud.build_help_text().split("\n").has("Space / RB  Jump"), "B5: rebinding the gamepad changes the HUD help")
+	InputMap.action_erase_events("jump")
+	for event in old_jump:
+		InputMap.action_add_event("jump", event)
+
+	# Direct frames make pitch-limit and timing checks independent of the real frame rate.
+	rig.set_process(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_check(root.gui_get_focus_owner() == null, "B5: no GUI control has focus during normal play")
+	yaw = rig.rotation.y
+	_stick(JOY_AXIS_RIGHT_X, 1.0)
+	rig._process(0.1)
+	_check(rig.rotation.y < yaw - 0.01, "B5: right stick turns the camera while the mouse is released")
+
+	var menu_button := Button.new()
+	main.add_child(menu_button)
+	menu_button.grab_focus()
+	_check(root.gui_get_focus_owner() == menu_button, "B5: test menu button takes GUI focus")
+	_stick(JOY_AXIS_RIGHT_Y, -1.0)
+	yaw = rig.rotation.y
+	pitch = arm.rotation.x
+	rig._process(0.1)
+	_check(is_equal_approx(rig.rotation.y, yaw) and is_equal_approx(arm.rotation.x, pitch),
+		"B5: a focused GUI control blocks right-stick look")
+	var has_override := false
+	for property: Dictionary in rig.get_property_list():
+		var usage: int = property["usage"]
+		if property["name"] == "gamepad_look_when_ui_focused" and (usage & PROPERTY_USAGE_EDITOR) != 0:
+			has_override = true
+	_check(has_override, "B5: allowing right-stick look with GUI focus is an exported option")
+	if has_override:
+		rig.set("gamepad_look_when_ui_focused", true)
+		rig._process(0.05)
+		_check(rig.rotation.y < yaw - 0.01 and arm.rotation.x > pitch + 0.01,
+			"B5: the override allows right-stick look while a GUI control has focus")
+		rig.set("gamepad_look_when_ui_focused", false)
+	menu_button.release_focus()
+	menu_button.free()
+	yaw = rig.rotation.y
+	rig._process(0.05)
+	_check(rig.rotation.y < yaw - 0.01, "B5: right-stick look resumes when the GUI control loses focus")
+
+	# One long frame turns the camera as far as several short ones.
+	var base_yaw := rig.rotation.y
+	rig._pitch = 0.0
+	rig.look(Vector2.ZERO)
+	rig._process(0.2)
+	var long_yaw := rig.rotation.y
+	var long_pitch := arm.rotation.x
+	rig._yaw = base_yaw
+	rig._pitch = 0.0
+	rig.look(Vector2.ZERO)
+	for i in 4:
+		rig._process(0.05)
+	_check(absf(long_yaw - base_yaw) > 0.1 and long_pitch > 0.1,
+		"B5: the timing check moves both yaw and pitch")
+	_check(absf(long_yaw - rig.rotation.y) < 0.0001 and absf(long_pitch - arm.rotation.x) < 0.0001,
+		"B5: one 0.2 s frame equals four 0.05 s frames (yaw %.4f / %.4f, pitch %.4f / %.4f)"
+			% [long_yaw, rig.rotation.y, long_pitch, arm.rotation.x])
+	var stick_now := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
+	_check(absf((base_yaw - long_yaw) - stick_now.x * rig.gamepad_look_speed * 0.2) < 0.0001
+			and absf(long_pitch + stick_now.y * rig.gamepad_look_speed * 0.2) < 0.0001,
+		"B5: right-stick rotation is scaled by the frame delta")
+
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	_stick(JOY_AXIS_RIGHT_Y, -1.0)
+	for i in 8:
+		rig._process(0.25)
+	_check(is_equal_approx(rad_to_deg(arm.rotation.x), 60.0),
+		"B5: holding the right stick up clamps pitch at 60 degrees (%.2f)" % rad_to_deg(arm.rotation.x))
+	_stick(JOY_AXIS_RIGHT_Y, 1.0)
+	for i in 8:
+		rig._process(0.25)
+	_check(is_equal_approx(rad_to_deg(arm.rotation.x), -70.0),
+		"B5: holding the right stick down clamps pitch at -70 degrees (%.2f)" % rad_to_deg(arm.rotation.x))
+	_stick(JOY_AXIS_RIGHT_Y, 0.0)
+	rig.set_process(true)
+
 	main.queue_free()
 	await process_frame
 	await process_frame
