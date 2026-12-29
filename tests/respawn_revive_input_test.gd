@@ -51,6 +51,7 @@ func _run() -> void:
 	await _check_recreation_data()
 	await _check_rng_unchanged()
 	await _check_safe_goal_distance()
+	await _check_ally_revive()
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
 	else:
@@ -869,4 +870,327 @@ func _check_safe_goal_distance() -> void:
 		% [far_distance, exit_distance])
 	# Move on the first director tick outside: a preceding tick would replace even a stale baseline.
 	_check_small_progress(f, "after a move into the safe room, the first sample outside is not dropped as a teleport")
+	await _drop(f)
+
+# --- B4: the survivor revives a downed ally ---------------------------------------------------
+
+const REVIVE_RADIUS := 1.8
+const REVIVE_HOLD := 3.0
+## Frames in one full hold at 60 physics ticks per second.
+const HOLD_FRAMES := 180
+
+
+func _revive_node(f: Field) -> Node:
+	return f.node.get_node_or_null("AllyRevive")
+
+
+func _allies(f: Field) -> Array[AllyFighter]:
+	var out: Array[AllyFighter] = []
+	for a in f.node.get_node("Allies").get_children():
+		out.append(a as AllyFighter)
+	return out
+
+
+func _down_ally(ally: AllyFighter) -> void:
+	ally.health.invulnerable = false
+	ally.health.apply_damage(KILL_DAMAGE)
+
+
+## Runs physics frames with the revive component ticking by hand, as it does in play.
+func _revive_frames(f: Field, frames: int) -> void:
+	var r := _revive_node(f)
+	for i in frames:
+		await physics_frame
+		if r != null:
+			r._physics_process(STEP)
+
+
+func _revive_state(f: Field) -> String:
+	var r := _revive_node(f)
+	if r == null:
+		return "missing"
+	var st: int = r.get("state")
+	return ["IDLE", "REVIVING"][st]
+
+
+func _revive_progress(f: Field) -> float:
+	var r := _revive_node(f)
+	if r == null:
+		return -1.0
+	var p: float = r.call("get_progress")
+	return p
+
+
+func _hud_text(f: Field) -> String:
+	var hud := f.node.get_node_or_null("CombatHud") as CombatHud
+	return "" if hud == null else hud.build_status_text()
+
+
+func _flat(text: String) -> String:
+	return text.replace("\n", " | ")
+
+
+func _hold(on: bool) -> void:
+	if not InputMap.has_action("interact"):
+		return
+	if on:
+		Input.action_press("interact")
+	else:
+		Input.action_release("interact")
+
+
+## Puts ally 1 down 1 m from the survivor, with interact released.
+func _revive_setup() -> Field:
+	var f := _load()
+	_hold(false)
+	var allies := _allies(f)
+	allies[0].global_position = f.survivor.global_position + Vector3(1.0, 0.0, 0.0)
+	allies[1].global_position = f.survivor.global_position + Vector3(12.0, 0.0, 0.0)
+	_down_ally(allies[0])
+	var r := _revive_node(f)
+	if r != null:
+		r.set_physics_process(false)
+	await _revive_frames(f, 1)
+	# Let the survivor settle on the floor, so dodge and breathing are allowed as in play.
+	f.survivor.set_physics_process(true)
+	await _settle(30)
+	f.survivor.set_physics_process(false)
+	return f
+
+
+func _check_ally_revive() -> void:
+	var bound := false
+	if InputMap.has_action("interact"):
+		for event in InputMap.action_get_events("interact"):
+			var key := event as InputEventKey
+			if key != null and key.physical_keycode == KEY_E:
+				bound = true
+	_check(bound, "B4: the interact action is bound to E")
+
+	# Hold in range for the full hold time.
+	var f := await _revive_setup()
+	var ally := _allies(f)[0]
+	var r := _revive_node(f)
+	_check(r != null, "B4: the battlefield has an AllyRevive component")
+	_check(ally.state == AllyFighter.State.DOWNED, "setup: ally 1 is downed")
+	_check(_hud_text(f).to_lower().contains("revive"), "B4: the HUD prompts when a downed ally is in range (%s)" % _flat(_hud_text(f)))
+	var events := {"started": 0, "cancelled": 0, "completed": 0, "by_survivor": 0}
+	var progress_log: Array[float] = []
+	if r != null:
+		r.connect("revive_started", func(_a: AllyFighter) -> void: events["started"] += 1)
+		r.connect("revive_cancelled", func(_a: AllyFighter) -> void: events["cancelled"] += 1)
+		r.connect("revive_completed", func(_a: AllyFighter) -> void: events["completed"] += 1)
+	if ally.has_signal("revived_by_survivor"):
+		ally.connect("revived_by_survivor", func() -> void: events["by_survivor"] += 1)
+	if ally.has_signal("revive_progress_changed"):
+		ally.connect("revive_progress_changed", func(p: float) -> void: progress_log.append(p))
+	_hold(true)
+	await _revive_frames(f, HOLD_FRAMES / 2)
+	_check(_revive_state(f) == "REVIVING" and absf(_revive_progress(f) - 0.5) < 0.02,
+		"B-T7: holding interact in range for half the hold time gives about 50%% progress (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	_check(_hud_text(f).contains("Reviving ally: 50%"), "B4: the HUD shows the revive progress (%s)" % _flat(_hud_text(f)))
+	_check(ally.state == AllyFighter.State.DOWNED, "B4: the ally stays downed before the hold completes")
+	await _revive_frames(f, HOLD_FRAMES / 2 - 2)
+	_check(ally.state == AllyFighter.State.DOWNED, "B4: the revive does not complete before the full hold time")
+	await _revive_frames(f, 3)
+	_check(ally.state == AllyFighter.State.FOLLOW, "B-T7: holding interact in range for the hold time revives the ally (state %s)" % ally.get_state_name())
+	_check(is_equal_approx(ally.health.current, ally.health.max_health * ally.recover_health_fraction),
+		"B4: the revived ally has recover_health_fraction of its health (%.1f)" % ally.health.current)
+	_check(is_zero_approx((ally.get_node("Visual") as Node3D).rotation.x), "B4: the revived ally stands upright again")
+	_check(events["started"] == 1 and events["completed"] == 1 and events["cancelled"] == 0 and events["by_survivor"] == 1,
+		"B4: started, completed and revived_by_survivor fire once each (started %d, completed %d, cancelled %d, by_survivor %d)"
+		% [events["started"], events["completed"], events["cancelled"], events["by_survivor"]])
+	var progress: Array[float] = progress_log
+	_check(not progress.is_empty() and is_equal_approx(progress[progress.size() - 1], 1.0),
+		"B4: revive_progress_changed reports progress up to 1")
+	_check(_revive_state(f) == "IDLE" and not _hud_text(f).contains("Reviving ally"), "B4: the revive ends and the HUD line goes away")
+	_hold(false)
+	await _drop(f)
+
+	# Release halfway.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	_hold(true)
+	await _revive_frames(f, HOLD_FRAMES / 2)
+	_hold(false)
+	await _revive_frames(f, 1)
+	_check(_revive_state(f) == "IDLE" and is_zero_approx(_revive_progress(f)) and ally.state == AllyFighter.State.DOWNED,
+		"B-T7: releasing interact halfway resets progress and the ally stays downed (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	_hold(true)
+	await _revive_frames(f, HOLD_FRAMES / 2 + 2)
+	_check(ally.state == AllyFighter.State.DOWNED, "B4: after a release, the hold starts again from zero")
+	_hold(false)
+	await _drop(f)
+
+	# Walk out of range.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	_hold(true)
+	await _revive_frames(f, HOLD_FRAMES / 2)
+	f.survivor.global_position = ally.global_position + Vector3(REVIVE_RADIUS + 0.3, 0.0, 0.0)
+	await _revive_frames(f, 1)
+	_check(_revive_state(f) == "IDLE" and is_zero_approx(_revive_progress(f)) and ally.state == AllyFighter.State.DOWNED,
+		"B-T7: walking out of range cancels the revive (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	await _revive_frames(f, HOLD_FRAMES)
+	_check(ally.state == AllyFighter.State.DOWNED, "B4: holding interact out of range never revives the ally")
+	_hold(false)
+	await _drop(f)
+
+	# Out of range at the start: nothing starts. Just inside the radius: starts.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	f.survivor.global_position = ally.global_position + Vector3(0.0, 0.0, REVIVE_RADIUS + 0.05)
+	_hold(true)
+	await _revive_frames(f, 5)
+	_check(_revive_state(f) == "IDLE", "B4: interact out of range does not start a revive (%s)" % _revive_state(f))
+	_check(not _hud_text(f).to_lower().contains("revive"), "B4: no HUD prompt when the downed ally is out of range")
+	f.survivor.global_position = ally.global_position + Vector3(0.0, 0.0, REVIVE_RADIUS - 0.05)
+	await _revive_frames(f, 2)
+	_check(_revive_state(f) == "REVIVING", "B4: holding interact just inside the radius starts a revive (%s)" % _revive_state(f))
+	_hold(false)
+	await _drop(f)
+
+	# Not holding: no progress.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	await _revive_frames(f, HOLD_FRAMES + 5)
+	_check(_revive_state(f) == "IDLE" and ally.state == AllyFighter.State.DOWNED, "B4: standing near a downed ally without interact does not revive it")
+	await _drop(f)
+
+	await _check_ally_revive_interrupts()
+
+
+## Interrupts, resets, and the other survivor states.
+func _check_ally_revive_interrupts() -> void:
+	# Dodge.
+	var f := await _revive_setup()
+	var ally := _allies(f)[0]
+	_hold(true)
+	await _revive_frames(f, 30)
+	_check(f.survivor.dodge(Vector3.RIGHT), "setup: the survivor dodges")
+	await _revive_frames(f, 1)
+	_check(_revive_state(f) == "IDLE" and is_zero_approx(_revive_progress(f)),
+		"B4: dodging cancels the revive (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	await _revive_frames(f, HOLD_FRAMES / 2 + 10)
+	_check(ally.state == AllyFighter.State.DOWNED, "B4: after a dodge, the revive needs a fresh full hold")
+	_hold(false)
+	await _drop(f)
+
+	# Hit.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	_hold(true)
+	await _revive_frames(f, 30)
+	f.survivor.health.invulnerable = false
+	var landed := f.survivor.hurtbox.take_hit(HitData.create(5.0, ally))
+	_check(landed, "setup: the survivor is hit")
+	await _revive_frames(f, 1)
+	_check(_revive_state(f) == "IDLE" and is_zero_approx(_revive_progress(f)),
+		"B4: being hit cancels the revive (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	await _revive_frames(f, 60)
+	_check(_revive_state(f) == "IDLE", "B4: no revive starts while the survivor is staggered (%s)" % f.survivor.get_state_name())
+	_hold(false)
+	await _drop(f)
+
+	# Survivor downed.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	_hold(true)
+	await _revive_frames(f, 30)
+	_kill_survivor(f)
+	await _revive_frames(f, 1)
+	_check(f.survivor.is_downed() and _revive_state(f) == "IDLE" and is_zero_approx(_revive_progress(f)),
+		"B4: the survivor going down cancels the revive (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	await _revive_frames(f, HOLD_FRAMES)
+	_check(ally.state == AllyFighter.State.DOWNED, "B4: a downed survivor cannot revive an ally")
+	_hold(false)
+	await _drop(f)
+
+	# Ally recovers on its own.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	_hold(true)
+	await _revive_frames(f, 30)
+	ally._physics_process(ally.recover_time + 0.1)
+	_check(ally.state == AllyFighter.State.FOLLOW, "setup: the ally gets up on its own")
+	await _revive_frames(f, 1)
+	_check(_revive_state(f) == "IDLE" and is_zero_approx(_revive_progress(f)),
+		"B4: the ally recovering on its own cancels the revive (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	_hold(false)
+	await _drop(f)
+
+	# Respawn (R) while reviving: the revive is cancelled, the ally stays downed where it is.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	var spot := ally.global_position
+	_hold(true)
+	await _revive_frames(f, 30)
+	_press_r(f)
+	await _revive_frames(f, 1)
+	_check(f.counts["run_reset"] == 1, "setup: manual R resets the encounter")
+	_check(_revive_state(f) == "IDLE" and is_zero_approx(_revive_progress(f)),
+		"B4: a respawn cancels a revive in progress (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	_check(ally.state == AllyFighter.State.DOWNED and ally.global_position.is_equal_approx(spot),
+		"B4: after a respawn the ally is still downed where it was")
+	_hold(false)
+	await _drop(f)
+
+	# Bleed-out while downed, with interact held: respawn cancels, and the held key does not
+	# instantly restart unless the ally is in range of the start.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	_hold(true)
+	await _revive_frames(f, 30)
+	f.survivor.bleed_out_time = SHORT_BLEED
+	_kill_survivor(f)
+	f.survivor.set_physics_process(true)
+	await _revive_frames(f, 20)
+	f.survivor.set_physics_process(false)
+	_check(f.counts["bled_out"] == 1 and f.counts["run_reset"] == 1, "setup: the survivor bled out and respawned")
+	_check(ally.state == AllyFighter.State.DOWNED, "B4: bleed-out leaves the downed ally downed")
+	var in_range := Vector2(ally.global_position.x - f.survivor.global_position.x, ally.global_position.z - f.survivor.global_position.z).length() <= REVIVE_RADIUS
+	_check(in_range or _revive_state(f) == "IDLE", "B4: after bleed-out a held interact only revives an ally in range of the respawn point")
+	_hold(false)
+	await _drop(f)
+
+	# Breathing continues while reviving.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	f.survivor.health.apply_damage(30.0)
+	Input.action_press("breathe")
+	f.survivor._physics_process(STEP)
+	_check(f.survivor.is_breathing(), "setup: the survivor is breathing")
+	_hold(true)
+	for i in 30:
+		await physics_frame
+		f.survivor._physics_process(STEP)
+		var rn := _revive_node(f)
+		if rn != null:
+			rn._physics_process(STEP)
+	_check(f.survivor.is_breathing() and _revive_state(f) == "REVIVING",
+		"B4: holding interact does not stop breathing, and breathing does not stop the revive (%s, %s)" % [f.survivor.is_breathing(), _revive_state(f)])
+	Input.action_release("breathe")
+	_hold(false)
+	await _drop(f)
+
+	# Closest downed ally is picked.
+	f = await _revive_setup()
+	var allies := _allies(f)
+	ally = allies[0]
+	var other := allies[1]
+	ally.global_position = f.survivor.global_position + Vector3(1.5, 0.0, 0.0)
+	other.global_position = f.survivor.global_position + Vector3(-0.8, 0.0, 0.0)
+	_down_ally(other)
+	_hold(true)
+	await _revive_frames(f, HOLD_FRAMES + 2)
+	_check(other.state == AllyFighter.State.FOLLOW and ally.state == AllyFighter.State.DOWNED,
+		"B4: the closest downed ally is revived (ally1 %s, ally2 %s)" % [ally.get_state_name(), other.get_state_name()])
+	_hold(false)
+	await _drop(f)
+
+	# Self-recovery still works when nobody revives.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	ally._physics_process(ally.recover_time + 0.1)
+	_check(ally.state == AllyFighter.State.FOLLOW, "B4: a downed ally still gets up on its own after recover_time")
 	await _drop(f)
