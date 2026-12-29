@@ -19,6 +19,12 @@ extends Node3D
 ## Initial pitch; clamped into [min_pitch_degrees, max_pitch_degrees] on _ready.
 @export_range(-89.0, 89.0, 1.0) var start_pitch_degrees: float = -20.0
 
+@export_group("Gamepad look")
+## Turn speed (rad/s) at full right-stick deflection. Mouse look is unchanged.
+@export_range(0.1, 10.0, 0.1) var gamepad_look_speed: float = 2.5
+## By default, right-stick look pauses while a GUI control (such as a menu button) has focus.
+@export var gamepad_look_when_ui_focused: bool = false
+
 @export_group("Zoom")
 ## Closest zoom (m). Raising it past max_distance raises max_distance too.
 @export_range(0.5, 50.0, 0.1) var min_distance: float = 1.5:
@@ -87,6 +93,10 @@ func _process(delta: float) -> void:
 			global_position = global_position.lerp(goal, 1.0 - exp(-follow_smoothing * delta))
 	# Ease the arm's maximum length. Collisions still shorten it below this.
 	_arm.spring_length = lerpf(_arm.spring_length, _desired_distance, 1.0 - exp(-zoom_smoothing * delta))
+	# Right stick look. The stick actions carry the deadzone; get_vector is zero at rest.
+	var stick := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
+	if stick != Vector2.ZERO and (gamepad_look_when_ui_focused or get_viewport().gui_get_focus_owner() == null):
+		look(stick * gamepad_look_speed * delta)
 
 
 ## Rotates the camera by a (yaw, pitch) delta in radians.

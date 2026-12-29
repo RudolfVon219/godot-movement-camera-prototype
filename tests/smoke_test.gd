@@ -217,7 +217,7 @@ func _walk_and_get_peak_height(start: Vector3, seconds: float, sprint: bool = fa
 func _run() -> void:
 	# --- Input map ---
 	for action: String in ["move_forward", "move_back", "move_left", "move_right", "jump",
-			"sprint", "toggle_profile", "respawn", "zoom_in", "zoom_out", "dodge", "breathe", "interact"]:
+			"sprint", "toggle_profile", "respawn", "zoom_in", "zoom_out", "dodge", "breathe", "interact", "camera_left", "camera_right", "camera_up", "camera_down"]:
 		_check(InputMap.has_action(action), "input action defined: %s" % action)
 
 	# --- Scene loads ---
@@ -402,7 +402,7 @@ func _test_hud_help() -> void:
 		var actions := PackedStringArray(line.slice(1))
 		if actions.is_empty():
 			continue
-		var keys := Hud.keys_text(actions)
+		var keys := Hud.help_keys(actions)
 		_check(help.contains("%s  %s" % [keys, line[0]]), "HUD help lists %s under %s" % [line[0], keys])
 		documented.append(line)
 	for line in documented:

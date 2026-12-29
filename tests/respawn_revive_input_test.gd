@@ -53,6 +53,9 @@ func _run() -> void:
 	await _check_safe_goal_distance()
 	await _check_ally_revive()
 	await _check_ally_revive_gaps()
+	await _check_gamepad_map()
+	await _check_gamepad_play()
+	await _check_gamepad_revive()
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
 	else:
@@ -1415,4 +1418,425 @@ func _check_ally_revive_gaps() -> void:
 		and ally.state == AllyFighter.State.DOWNED,
 		"B4: a downed survivor holding interact in range makes no revive progress (%s, %s)" % [_revive_state(f), ally.get_state_name()])
 	_hold(false)
+	await _drop(f)
+
+## B5 / B-T8: gamepad input map. Every gameplay action has a gamepad binding as in the Milestone B
+## spec, keyboard and mouse bindings are kept, no gamepad input drives two gameplay actions, the
+## sticks move the player and turn the camera, and the X button revives with the fresh-press rule.
+
+## action -> [kind, index, sign] gamepad bindings required by the spec. "button" is a joypad button,
+## "axis" a stick axis with the given sign. Zoom uses the D-pad by name: Godot 4 numbers D-pad up 11
+## and D-pad down 12 (the spec's 12 / 13 are the Godot 3 numbers).
+const PAD_BINDINGS := {
+	"move_left": [["axis", JOY_AXIS_LEFT_X, -1.0]],
+	"move_right": [["axis", JOY_AXIS_LEFT_X, 1.0]],
+	"move_forward": [["axis", JOY_AXIS_LEFT_Y, -1.0]],
+	"move_back": [["axis", JOY_AXIS_LEFT_Y, 1.0]],
+	"jump": [["button", JOY_BUTTON_A, 0.0]],
+	"dodge": [["button", JOY_BUTTON_B, 0.0]],
+	"interact": [["button", JOY_BUTTON_X, 0.0]],
+	"breathe": [["button", JOY_BUTTON_Y, 0.0]],
+	"sprint": [["button", JOY_BUTTON_LEFT_SHOULDER, 0.0]],
+	"zoom_in": [["button", JOY_BUTTON_DPAD_UP, 0.0]],
+	"zoom_out": [["button", JOY_BUTTON_DPAD_DOWN, 0.0]],
+	"toggle_profile": [["button", JOY_BUTTON_BACK, 0.0]],
+	"respawn": [["button", JOY_BUTTON_START, 0.0]],
+	"camera_left": [["axis", JOY_AXIS_RIGHT_X, -1.0]],
+	"camera_right": [["axis", JOY_AXIS_RIGHT_X, 1.0]],
+	"camera_up": [["axis", JOY_AXIS_RIGHT_Y, -1.0]],
+	"camera_down": [["axis", JOY_AXIS_RIGHT_Y, 1.0]],
+}
+## Keyboard and mouse bindings on main before B5, which B5 must keep.
+const KEPT_BINDINGS := {
+	"move_forward": ["key:87", "key:4194320"],
+	"move_back": ["key:83", "key:4194322"],
+	"move_left": ["key:65", "key:4194319"],
+	"move_right": ["key:68", "key:4194321"],
+	"jump": ["key:32"],
+	"sprint": ["key:4194325"],
+	"toggle_profile": ["key:4194306"],
+	"respawn": ["key:82"],
+	"zoom_in": ["mouse:4"],
+	"zoom_out": ["mouse:5"],
+	"dodge": ["key:67", "mouse:2"],
+	"breathe": ["key:66"],
+	"interact": ["key:69"],
+}
+const STICK_DEADZONE := 0.2
+const PAD_LOOK_SECONDS := 0.5
+const PAD_MOVE_SECONDS := 1.0
+
+
+func _binding_id(event: InputEvent) -> String:
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		return "key:%d" % (key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode)
+	if event is InputEventMouseButton:
+		return "mouse:%d" % (event as InputEventMouseButton).button_index
+	if event is InputEventJoypadButton:
+		return "button:%d" % (event as InputEventJoypadButton).button_index
+	if event is InputEventJoypadMotion:
+		var motion := event as InputEventJoypadMotion
+		return "axis:%d:%+.0f" % [motion.axis, signf(motion.axis_value)]
+	return event.as_text()
+
+
+func _pad_id(binding: Array) -> String:
+	if binding[0] == "button":
+		return "button:%d" % binding[1]
+	return "axis:%d:%+.0f" % [binding[1], binding[2]]
+
+
+func _action_ids(action: String) -> PackedStringArray:
+	var ids := PackedStringArray()
+	if InputMap.has_action(action):
+		for event in InputMap.action_get_events(action):
+			ids.append(_binding_id(event))
+	return ids
+
+
+func _send(event: InputEvent) -> void:
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _pad_button(button: JoyButton, pressed: bool) -> void:
+	var event := InputEventJoypadButton.new()
+	event.device = 0
+	event.button_index = button
+	event.pressed = pressed
+	_send(event)
+
+
+func _stick(axis: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.device = 0
+	event.axis = axis
+	event.axis_value = value
+	_send(event)
+
+
+func _gameplay_actions() -> PackedStringArray:
+	var actions := PackedStringArray()
+	for action in InputMap.get_actions():
+		if not String(action).begins_with("ui_"):
+			actions.append(String(action))
+	return actions
+
+
+func _check_gamepad_map() -> void:
+	for action: String in PAD_BINDINGS:
+		var ids := _action_ids(action)
+		var has_pad := false
+		for id in ids:
+			has_pad = has_pad or id.begins_with("button:") or id.begins_with("axis:")
+		_check(InputMap.has_action(action) and has_pad,
+			"B-T8: %s has a gamepad binding (%s)" % [action, ", ".join(ids)])
+		for binding: Array in PAD_BINDINGS[action]:
+			_check(ids.has(_pad_id(binding)), "B5: %s is bound to %s (%s)" % [action, _pad_id(binding), ", ".join(ids)])
+		if action.begins_with("camera_") or action.begins_with("move_"):
+			_check(InputMap.has_action(action) and is_equal_approx(InputMap.action_get_deadzone(action), STICK_DEADZONE),
+				"B5: %s has deadzone %.1f" % [action, STICK_DEADZONE])
+	for action: String in KEPT_BINDINGS:
+		var ids := _action_ids(action)
+		for kept: String in KEPT_BINDINGS[action]:
+			_check(ids.has(kept), "B5: %s keeps its keyboard or mouse binding %s (%s)" % [action, kept, ", ".join(ids)])
+
+	# No gamepad input drives two gameplay actions, and no gameplay action is left without one.
+	var owners := {}
+	var uncovered := PackedStringArray()
+	for action in _gameplay_actions():
+		var pad := false
+		for id in _action_ids(action):
+			if id.begins_with("button:") or id.begins_with("axis:"):
+				pad = true
+				var list: PackedStringArray = owners.get(id, PackedStringArray())
+				list.append(action)
+				owners[id] = list
+		if not pad:
+			uncovered.append(action)
+	var shared := PackedStringArray()
+	for id: String in owners:
+		var list: PackedStringArray = owners[id]
+		if list.size() > 1:
+			shared.append("%s -> %s" % [id, ", ".join(list)])
+	_check(shared.is_empty(), "B5: no gamepad input drives two gameplay actions (%s)" % "; ".join(shared))
+	_check(uncovered.is_empty(), "B5: every gameplay action has a gamepad binding (missing: %s)" % ", ".join(uncovered))
+	var adaptive := PackedStringArray()
+	for action in InputMap.get_actions():
+		if String(action).contains("adaptive"):
+			adaptive.append(String(action))
+	_check(adaptive.is_empty(), "B-T10: no adaptive toggle action exists (%s)" % ", ".join(adaptive))
+
+	# Built-in UI actions that share a gamepad input with a gameplay action (reported, not failed:
+	# they only act on focused UI controls, and this project has none).
+	for action in _gameplay_actions():
+		for id in _action_ids(action):
+			if not (id.begins_with("button:") or id.begins_with("axis:")):
+				continue
+			for ui in InputMap.get_actions():
+				if String(ui).begins_with("ui_") and _action_ids(String(ui)).has(id):
+					print("INFO: %s shares %s with built-in %s" % [action, id, ui])
+
+
+func _check_gamepad_play() -> void:
+	# Left stick moves the player, and a deflection inside the deadzone does not.
+	var main: Node = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(main)
+	var player := main.get_node("Player") as Player
+	var rig := main.get_node("CameraRig") as CameraRig
+	for i in 30:
+		await physics_frame
+	var start := player.global_position
+	_stick(JOY_AXIS_LEFT_X, 0.1)
+	for i in 30:
+		await physics_frame
+	var drift := Vector2(player.global_position.x - start.x, player.global_position.z - start.z).length()
+	_check(drift < 0.05, "B5: left stick inside the deadzone does not move the player (%.3f m)" % drift)
+	_stick(JOY_AXIS_LEFT_X, 1.0)
+	for i in int(PAD_MOVE_SECONDS * 60.0):
+		await physics_frame
+	var moved := player.global_position - start
+	_stick(JOY_AXIS_LEFT_X, 0.0)
+	_check(moved.x > 0.5 and absf(moved.z) < 0.3, "B5: left stick right moves the player to the right (%.2f, %.2f)" % [moved.x, moved.z])
+	start = player.global_position
+	_stick(JOY_AXIS_LEFT_Y, -1.0)
+	for i in int(PAD_MOVE_SECONDS * 60.0):
+		await physics_frame
+	moved = player.global_position - start
+	_stick(JOY_AXIS_LEFT_Y, 0.0)
+	_check(moved.z < -0.5, "B5: left stick up moves the player forward (%.2f, %.2f)" % [moved.x, moved.z])
+
+	# Pad buttons reach the actions through the Input Map.
+	_pad_button(JOY_BUTTON_A, true)
+	_check(Input.is_action_pressed("jump"), "B5: gamepad A presses jump")
+	_pad_button(JOY_BUTTON_A, false)
+	_pad_button(JOY_BUTTON_LEFT_SHOULDER, true)
+	_check(Input.is_action_pressed("sprint"), "B5: gamepad left shoulder presses sprint")
+	_pad_button(JOY_BUTTON_LEFT_SHOULDER, false)
+	_pad_button(JOY_BUTTON_DPAD_UP, true)
+	_check(Input.is_action_pressed("zoom_in") and not Input.is_action_pressed("zoom_out"), "B5: D-pad up presses zoom_in only")
+	_pad_button(JOY_BUTTON_DPAD_UP, false)
+	_pad_button(JOY_BUTTON_DPAD_DOWN, true)
+	_check(Input.is_action_pressed("zoom_out") and not Input.is_action_pressed("zoom_in"), "B5: D-pad down presses zoom_out only")
+	_pad_button(JOY_BUTTON_DPAD_DOWN, false)
+	var distance_before := rig.get_desired_distance()
+	_pad_button(JOY_BUTTON_DPAD_UP, true)
+	await process_frame
+	await process_frame
+	_pad_button(JOY_BUTTON_DPAD_UP, false)
+	await process_frame
+	_check(rig.get_desired_distance() < distance_before, "B5: D-pad up zooms the camera in (%.2f -> %.2f)" % [distance_before, rig.get_desired_distance()])
+
+	# Right stick turns the camera; mouse look still works.
+	var yaw := rig.rotation.y
+	_stick(JOY_AXIS_RIGHT_X, 1.0)
+	for i in int(PAD_LOOK_SECONDS * 60.0):
+		await process_frame
+	var yaw_right := rig.rotation.y
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	await process_frame
+	_check(yaw_right < yaw - 0.1, "B-T8: right stick right turns the camera right (yaw %.3f -> %.3f)" % [yaw, yaw_right])
+	var held := rig.rotation.y
+	for i in 10:
+		await process_frame
+	_check(is_equal_approx(rig.rotation.y, held), "B5: the camera stops turning when the right stick is released")
+	_stick(JOY_AXIS_RIGHT_X, -1.0)
+	for i in int(PAD_LOOK_SECONDS * 60.0):
+		await process_frame
+	var yaw_left := rig.rotation.y
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	await process_frame
+	_check(yaw_left > yaw_right + 0.1, "B5: right stick left turns the camera left (yaw %.3f -> %.3f)" % [yaw_right, yaw_left])
+	_stick(JOY_AXIS_RIGHT_X, 0.1)
+	for i in 10:
+		await process_frame
+	_check(is_equal_approx(rig.rotation.y, yaw_left), "B5: right stick inside the deadzone does not turn the camera")
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	var arm := rig.get_node("SpringArm3D") as SpringArm3D
+	var pitch := arm.rotation.x
+	_stick(JOY_AXIS_RIGHT_Y, -1.0)
+	for i in int(PAD_LOOK_SECONDS * 60.0):
+		await process_frame
+	var pitch_up := arm.rotation.x
+	_stick(JOY_AXIS_RIGHT_Y, 0.0)
+	_stick(JOY_AXIS_RIGHT_Y, 1.0)
+	for i in int(PAD_LOOK_SECONDS * 60.0) * 2:
+		await process_frame
+	var pitch_down := arm.rotation.x
+	_stick(JOY_AXIS_RIGHT_Y, 0.0)
+	await process_frame
+	_check(pitch_up > pitch + 0.1, "B5: right stick up looks up (pitch %.3f -> %.3f)" % [pitch, pitch_up])
+	_check(pitch_down < pitch_up - 0.1, "B5: right stick down looks down (pitch %.3f -> %.3f)" % [pitch_up, pitch_down])
+	yaw = rig.rotation.y
+	# Headless runs cannot capture the mouse, so mouse look is checked through look(), the call
+	# the mouse-motion branch of CameraRig._unhandled_input makes, plus that branch itself.
+	rig.look(Vector2(100.0 * rig.mouse_sensitivity, 0.0))
+	_check(rig.rotation.y < yaw - 0.01, "B5: mouse look still turns the camera (yaw %.3f -> %.3f)" % [yaw, rig.rotation.y])
+	var camera_source := FileAccess.get_file_as_string("res://scripts/camera_rig.gd")
+	_check(camera_source.contains("event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED")
+			and camera_source.contains("look(motion.relative * mouse_sensitivity)"),
+		"B5: CameraRig still turns the camera from captured mouse motion")
+	# General help lists keyboard, mouse and gamepad controls together.
+	var hud := main.get_node("Hud") as Hud
+	var help_label := hud.get_node("%HelpLabel") as Label
+	var help := help_label.text.split("\n")
+	var expected_help := PackedStringArray([
+		"W/Up, S/Down, A/Left, D/Right / Left stick  Move",
+		"Shift / LB  Sprint",
+		"Space / A  Jump",
+		"Tab / Back  Toggle heavy / light movement",
+		"Mouse / right stick  Look around",
+		"Mouse Wheel Up, Mouse Wheel Down / D-pad Up/Down  Zoom camera",
+		"E / X  Revive ally (battlefield)",
+		"R / Start  Respawn",
+		"Escape  Release mouse (click to capture)",
+	])
+	for expected: String in expected_help:
+		_check(help.has(expected), "B5: HUD help shows \"%s\"" % expected)
+	var panels := help_label.get_parent() as Control
+	# Headless windows are tiny, so compare with the project's configured window size.
+	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
+	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
+	var viewport_size := Vector2(width, height)
+	_check(panels.get_combined_minimum_size().x <= viewport_size.x - 32.0
+			and panels.get_combined_minimum_size().y <= viewport_size.y - 32.0,
+		"B5: HUD help fits the viewport (%s in %s)" % [panels.get_combined_minimum_size(), viewport_size])
+	var pad_jump := InputEventJoypadButton.new()
+	pad_jump.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	var old_jump := InputMap.action_get_events("jump")
+	for event in old_jump:
+		if event is InputEventJoypadButton:
+			InputMap.action_erase_event("jump", event)
+	InputMap.action_add_event("jump", pad_jump)
+	_check(hud.build_help_text().split("\n").has("Space / RB  Jump"), "B5: rebinding the gamepad changes the HUD help")
+	InputMap.action_erase_events("jump")
+	for event in old_jump:
+		InputMap.action_add_event("jump", event)
+
+	# Direct frames make pitch-limit and timing checks independent of the real frame rate.
+	rig.set_process(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_check(root.gui_get_focus_owner() == null, "B5: no GUI control has focus during normal play")
+	yaw = rig.rotation.y
+	_stick(JOY_AXIS_RIGHT_X, 1.0)
+	rig._process(0.1)
+	_check(rig.rotation.y < yaw - 0.01, "B5: right stick turns the camera while the mouse is released")
+
+	var menu_button := Button.new()
+	main.add_child(menu_button)
+	menu_button.grab_focus()
+	_check(root.gui_get_focus_owner() == menu_button, "B5: test menu button takes GUI focus")
+	_stick(JOY_AXIS_RIGHT_Y, -1.0)
+	yaw = rig.rotation.y
+	pitch = arm.rotation.x
+	rig._process(0.1)
+	_check(is_equal_approx(rig.rotation.y, yaw) and is_equal_approx(arm.rotation.x, pitch),
+		"B5: a focused GUI control blocks right-stick look")
+	var has_override := false
+	for property: Dictionary in rig.get_property_list():
+		var usage: int = property["usage"]
+		if property["name"] == "gamepad_look_when_ui_focused" and (usage & PROPERTY_USAGE_EDITOR) != 0:
+			has_override = true
+	_check(has_override, "B5: allowing right-stick look with GUI focus is an exported option")
+	if has_override:
+		rig.set("gamepad_look_when_ui_focused", true)
+		rig._process(0.05)
+		_check(rig.rotation.y < yaw - 0.01 and arm.rotation.x > pitch + 0.01,
+			"B5: the override allows right-stick look while a GUI control has focus")
+		rig.set("gamepad_look_when_ui_focused", false)
+	menu_button.release_focus()
+	menu_button.free()
+	yaw = rig.rotation.y
+	rig._process(0.05)
+	_check(rig.rotation.y < yaw - 0.01, "B5: right-stick look resumes when the GUI control loses focus")
+
+	# One long frame turns the camera as far as several short ones.
+	var base_yaw := rig.rotation.y
+	rig._pitch = 0.0
+	rig.look(Vector2.ZERO)
+	rig._process(0.2)
+	var long_yaw := rig.rotation.y
+	var long_pitch := arm.rotation.x
+	rig._yaw = base_yaw
+	rig._pitch = 0.0
+	rig.look(Vector2.ZERO)
+	for i in 4:
+		rig._process(0.05)
+	_check(absf(long_yaw - base_yaw) > 0.1 and long_pitch > 0.1,
+		"B5: the timing check moves both yaw and pitch")
+	_check(absf(long_yaw - rig.rotation.y) < 0.0001 and absf(long_pitch - arm.rotation.x) < 0.0001,
+		"B5: one 0.2 s frame equals four 0.05 s frames (yaw %.4f / %.4f, pitch %.4f / %.4f)"
+			% [long_yaw, rig.rotation.y, long_pitch, arm.rotation.x])
+	var stick_now := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
+	_check(absf((base_yaw - long_yaw) - stick_now.x * rig.gamepad_look_speed * 0.2) < 0.0001
+			and absf(long_pitch + stick_now.y * rig.gamepad_look_speed * 0.2) < 0.0001,
+		"B5: right-stick rotation is scaled by the frame delta")
+
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	_stick(JOY_AXIS_RIGHT_Y, -1.0)
+	for i in 8:
+		rig._process(0.25)
+	_check(is_equal_approx(rad_to_deg(arm.rotation.x), 60.0),
+		"B5: holding the right stick up clamps pitch at 60 degrees (%.2f)" % rad_to_deg(arm.rotation.x))
+	_stick(JOY_AXIS_RIGHT_Y, 1.0)
+	for i in 8:
+		rig._process(0.25)
+	_check(is_equal_approx(rad_to_deg(arm.rotation.x), -70.0),
+		"B5: holding the right stick down clamps pitch at -70 degrees (%.2f)" % rad_to_deg(arm.rotation.x))
+	_stick(JOY_AXIS_RIGHT_Y, 0.0)
+	rig.set_process(true)
+
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+
+## Sends a pad button press or release to the battlefield, through the Input Map.
+func _pad_revive_frames(f: Field, frames: int) -> void:
+	await _revive_frames(f, frames)
+
+
+func _check_gamepad_revive() -> void:
+	# Fresh press of X starts a revive, and holding X keeps it going.
+	var f := await _revive_setup()
+	var ally := _allies(f)[0]
+	_pad_button(JOY_BUTTON_X, true)
+	await _pad_revive_frames(f, HOLD_FRAMES / 2)
+	_check(_revive_state(f) == "REVIVING" and _revive_progress(f) > 0.3,
+		"B5: pressing and holding gamepad X in range revives (%s, %.3f)" % [_revive_state(f), _revive_progress(f)])
+	await _pad_revive_frames(f, HOLD_FRAMES / 2 + 5)
+	_check(ally.state == AllyFighter.State.FOLLOW, "B5: holding gamepad X for the hold time revives the ally (%s)" % ally.get_state_name())
+
+	# X still held after the revive: a second ally goes down in range, and no revive starts without a fresh press.
+	var other := _allies(f)[1]
+	other.global_position = f.survivor.global_position + Vector3(-1.0, 0.0, 0.0)
+	_down_ally(other)
+	await _pad_revive_frames(f, 30)
+	_check(_revive_state(f) == "IDLE" and other.state == AllyFighter.State.DOWNED,
+		"B5: gamepad X held from an earlier revive does not start the next one (%s)" % _revive_state(f))
+	_pad_button(JOY_BUTTON_X, false)
+	await _pad_revive_frames(f, 2)
+	_pad_button(JOY_BUTTON_X, true)
+	await _pad_revive_frames(f, 10)
+	_check(_revive_state(f) == "REVIVING", "B5: a fresh press of gamepad X starts the next revive (%s)" % _revive_state(f))
+
+	# Releasing X cancels.
+	_pad_button(JOY_BUTTON_X, false)
+	await _pad_revive_frames(f, 2)
+	_check(_revive_state(f) == "IDLE" and other.state == AllyFighter.State.DOWNED,
+		"B5: releasing gamepad X cancels the revive (%s)" % _revive_state(f))
+	await _drop(f)
+
+	# X pressed out of range and held: walking into range does not start a revive.
+	f = await _revive_setup()
+	ally = _allies(f)[0]
+	ally.global_position = f.survivor.global_position + Vector3(6.0, 0.0, 0.0)
+	_pad_button(JOY_BUTTON_X, true)
+	await _pad_revive_frames(f, 3)
+	ally.global_position = f.survivor.global_position + Vector3(1.0, 0.0, 0.0)
+	await _pad_revive_frames(f, 30)
+	_check(_revive_state(f) == "IDLE" and ally.state == AllyFighter.State.DOWNED,
+		"B5: gamepad X pressed out of range and held does not start a revive on entering range (%s)" % _revive_state(f))
+	_pad_button(JOY_BUTTON_X, false)
 	await _drop(f)

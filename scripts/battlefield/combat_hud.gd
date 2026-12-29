@@ -49,7 +49,7 @@ func build_status_text() -> String:
 		if ally_revive.is_reviving():
 			lines.append("Reviving ally: %d%%" % roundi(ally_revive.get_progress() * 100.0))
 		elif ally_revive.prompt_available():
-			lines.append("Downed ally nearby: press and hold %s to revive" % Hud.keys_text(PackedStringArray(["interact"])))
+			lines.append("Downed ally nearby: press and hold %s to revive" % Hud.bindings_text(PackedStringArray(["interact"])))
 	var gate_lines := _gate_lines()
 	if not gate_lines.is_empty():
 		lines.append("Gates:")

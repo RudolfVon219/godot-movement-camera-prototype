@@ -13,7 +13,7 @@ A small, generic third-person movement and orbit-camera test for **Godot 4**, wr
   - turn rate
   - air control
   - jump velocity and gravity scale
-- **Orbit camera** on a `SpringArm3D`: mouse look with pitch limits, scroll-wheel zoom with smoothing, and collision so the camera moves in front of walls instead of going through them.
+- **Orbit camera** on a `SpringArm3D`: mouse look and right-stick look with pitch limits, scroll-wheel zoom with smoothing, and collision so the camera moves in front of walls instead of going through them.
 - **Test level** from primitives: floor and boundary walls, boxes of different sizes for scale, stairs, a gentle and a steep ramp, a raised platform, jump blocks of increasing height, a tunnel and some pillars for camera-collision testing. A small grid shader makes speed and scale easy to read.
 - **On-screen HUD** with the controls and a live status line (active profile, speed, camera distance).
 - **Combat and pacing slice** in a separate greybox scene, `scenes/battlefield.tscn` (see [Battlefield slice](#battlefield-slice)). The playable character survives by moving, not fighting: creature enemies hunt them, armed NPC allies fight back, and a pacing director decides when the pressure comes.
@@ -21,19 +21,21 @@ A small, generic third-person movement and orbit-camera test for **Godot 4**, wr
 
 ## Controls
 
-| Input | Action |
-| --- | --- |
-| `W/Up, S/Down, A/Left, D/Right` | Move (relative to the camera) |
-| `Shift` | Sprint |
-| `Space` | Jump |
-| `C/Right Mouse Button` | Dodge (battlefield scene only) |
-| `B` | Catch breath (battlefield scene only; gamepad Y / triangle) |
-| `E` (press, then hold) | Revive a downed ally nearby (battlefield scene only) |
-| `Tab` | Toggle heavy / light movement |
-| Mouse | Look around |
-| `Mouse Wheel Up, Mouse Wheel Down` | Zoom camera in / out |
-| `R` | Respawn at the start and restart the battlefield encounter |
-| `Escape` | Release the mouse (click to capture it again) |
+| Keyboard / mouse | Gamepad (Xbox / PlayStation) | Action |
+| --- | --- | --- |
+| `W/Up, S/Down, A/Left, D/Right` | Left stick | Move (relative to the camera) |
+| `Shift` | Left shoulder (LB / L1) | Sprint |
+| `Space` | A / cross | Jump |
+| `C/Right Mouse Button` | B / circle | Dodge (battlefield scene only) |
+| `B` | Y / triangle | Catch breath (battlefield scene only) |
+| `E` | X / square (press, then hold) | Revive a downed ally nearby: press, then hold (battlefield scene only) |
+| `Tab` | Back / share (View / Create) | Toggle heavy / light movement |
+| Mouse | Right stick | Look around |
+| `Mouse Wheel Up, Mouse Wheel Down` | D-pad up / D-pad down | Zoom camera in / out |
+| `R` | Start / options (Menu / Options) | Respawn at the start and restart the battlefield encounter |
+| `Escape` | none | Release the mouse (click to capture it again) |
+
+Gamepad sticks use a deadzone of 0.2. The right stick turns the camera at `gamepad_look_speed` (2.5 rad/s at full deflection, set on the CameraRig) and works whether or not the mouse is captured.
 
 All actions are defined in `project.godot` under the Input Map, so they can be rebound in *Project > Project Settings > Input Map*. The on-screen help is built from the Input Map at startup, and `tests/smoke_test.gd` fails when a key in this table no longer matches it.
 
@@ -72,6 +74,7 @@ The test runs about 45 seconds of simulated gameplay in real time and prints `PA
 - the heavy and light profiles differ in top speed, turn speed and jump height
 - the player can climb the stairs and the ramp, and a tall box blocks the player
 - mouse look and pitch limits work
+- the camera actions for right-stick look exist
 - scroll-wheel zoom works and is clamped
 - a wall behind the player pulls the camera in
 - falling out of the world respawns the player
@@ -110,7 +113,7 @@ How the pieces work:
 - **Gate** (`scripts/battlefield/gate.gd`): a gate across the route with two exported trigger distances. When the survivor is on the approach side and within `load_distance` (about 30 m), the gate fills its hidden `Closets` markers with dormant enemies (`Enemy.AMBUSH`: crouched, ignoring noise and sight, growling every few seconds as a hint). A closet is used only if it is at least `min_load_distance` away and `SightCheck` finds it hidden from the camera at three heights, so the gate keeps retrying until one is. At `strike_distance` (about 6 m) the enemies spring: after a short `spring_delay` they chase and attack through the normal windups, so there is no unavoidable hit. If the survivor backs off beyond `unload_distance` the dormant enemies are removed and the gate resets. A gate that has fired is done until the survivor respawns. Shooting a dormant enemy wakes it.
 - **Gate planning**: at the start of a run the director draws which gates are live (`min_live_gates`..`max_live_gates`, 2 to 3 of the 3 gates by default) and how many enemies each sends (`gate_min_enemies`..`gate_max_enemies`) from a seeded RNG (`gate_seed`: a nonzero value overrides `spawn_seed`; 0 derives it from `spawn_seed` through the director's own RNG). The same seed gives the same plan. At load time the count is scaled down with stress (`gate_stress_scale`) and capped by `max_alive`, and nothing loads or strikes during RELAX or in a safe room. The debug HUD lists each gate's state.
 - **Respawn reset**: after bleed-out, pressing `R`, or falling out of the world, the survivor emits `Survivor.respawned` and the director restarts the encounter. Stress returns to 0, the director starts a fresh BUILD_UP with the initial spawn delay, enemies spawned by the director and gates are removed, level-placed enemies return to their starting positions with full health (including enemies that died), and gates return to IDLE with this run's gate plan. The director then emits `run_reset`. Adaptive difficulty and the performance record carry over. Reviving a downed survivor does not reset the encounter. Allies, the one-shot alarm and the safe-room door are not reset by the director. `tests/respawn_revive_input_test.gd` checks this.
-- **Ally revive** (`scripts/battlefield/ally_revive.gd`): press `interact` (`E`) while the survivor is free and a downed ally is within `radius` (1.8 m, flat distance) to start reviving the closest such ally, then keep holding `E`. Each revive needs its own fresh press: a press made out of range or while not free is used up, and keeping `E` held never starts a revive later, such as when walking into range, after a respawn, or after a revive completes or is cancelled. The ally picked at the start stays the target until the revive ends, even if another downed ally is closer. A revive also works inside a safe room. After `hold_time` (3.0 s) the ally gets up with `recover_health_fraction` of its health (the same as its own recovery), stands upright and follows again. Releasing the key, leaving range, being hit, dodging, staggering, going down, respawning (bleed-out, `R` or falling out of the world) or the ally getting up on its own cancels the revive and resets its progress. A respawn leaves allies where they are, so a downed ally stays downed, and a hit, a dodge or a respawn cancels a revive at once, before the next physics tick. Holding `interact` does not stop breathing. Allies still get up on their own after `recover_time`, so a solo survivor is never stuck. The combat HUD shows a prompt when a downed ally is in range and `Reviving ally: NN%` during a revive. `tests/respawn_revive_input_test.gd` checks this.
+- **Ally revive** (`scripts/battlefield/ally_revive.gd`): press `interact` (`E`, gamepad X / square) while the survivor is free and a downed ally is within `radius` (1.8 m, flat distance) to start reviving the closest such ally, then keep holding `E`. Each revive needs its own fresh press: a press made out of range or while not free is used up, and keeping `E` held never starts a revive later, such as when walking into range, after a respawn, or after a revive completes or is cancelled. The ally picked at the start stays the target until the revive ends, even if another downed ally is closer. A revive also works inside a safe room. After `hold_time` (3.0 s) the ally gets up with `recover_health_fraction` of its health (the same as its own recovery), stands upright and follows again. Releasing the key, leaving range, being hit, dodging, staggering, going down, respawning (bleed-out, `R` or falling out of the world) or the ally getting up on its own cancels the revive and resets its progress. A respawn leaves allies where they are, so a downed ally stays downed, and a hit, a dodge or a respawn cancels a revive at once, before the next physics tick. Holding `interact` does not stop breathing. Allies still get up on their own after `recover_time`, so a solo survivor is never stuck. The combat HUD shows a prompt when a downed ally is in range and `Reviving ally: NN%` during a revive. `tests/respawn_revive_input_test.gd` checks this.
 - **NoiseBus** (`scripts/combat/noise_bus.gd`): `NoiseBus.emit(tree, origin, radius, source)` tells every listener in range. Enemies investigate; the director listens for crescendos.
 - The navmesh is baked from the level's static colliders when the scene starts (`scripts/battlefield/battlefield.gd`).
 
@@ -195,8 +198,8 @@ docs/screenshot.png      Screenshot used in this README
 
 - Step-up is a simple approach: the body lifts over a low ledge and the floor snap settles it, so you may see a small bob on stairs.
 - There are no animations or sound. The player is a capsule with a red box that shows which way it faces.
-- Most actions are keyboard and mouse only. Catching breath (`breathe`) is also bound to gamepad Y / triangle; the other actions have no gamepad bindings.
-- Battlefield: there is no finale set piece. The survivor revives a downed ally by pressing and holding `E` nearby; allies also still get up on their own. Placeholder visuals and no animation or sound.
+- Every gameplay action has a gamepad binding (see [Controls](#controls)). `Escape` (release the mouse) has no gamepad binding, and gamepad look has no keyboard binding.
+- Battlefield: there is no finale set piece. The survivor revives a downed ally by pressing and holding `E` (gamepad X / square) nearby; allies also still get up on their own. Placeholder visuals and no animation or sound.
 
 ## License
 
