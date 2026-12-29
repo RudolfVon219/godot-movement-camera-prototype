@@ -60,6 +60,12 @@ func submit(desired: Vector3) -> void:
 
 
 ## True if a submitted velocity has not been answered yet (the callback did not fire).
+## Drops a movement request that has not been applied yet (the body was moved back to its start).
+func clear_pending() -> void:
+	_pending = false
+	_pending_velocity = Vector3.ZERO
+
+
 func is_pending() -> bool:
 	return _pending
 

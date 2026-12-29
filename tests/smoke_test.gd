@@ -1046,6 +1046,8 @@ func _test_gates() -> void:
 	_check(director.request_gate_enemies(gate1) == 0, "a gate that is not live this run never sends enemies")
 
 	# --- HUD ---
+	# Respawning above reset Gate1, so give the HUD a fired gate to show again.
+	gate1.state = Gate.State.FIRED
 	var text := hud.build_status_text()
 	_check(text.contains("Gates:") and text.contains("Gate1: FIRED") and text.contains("Gate2: skipped"),
 			"the debug HUD lists the state of each gate")

@@ -251,6 +251,9 @@ func _track_enemies() -> void:
 	for n in get_nodes_in_group(Enemy.GROUP):
 		var e := n as Enemy
 		if seen.has(e):
+			# A level-placed enemy restored by a respawn can die again.
+			if seen[e] == "dead" and not e.is_dead():
+				seen[e] = "alive"
 			if seen[e] == "alive" and e.is_dead():
 				seen[e] = "dead"
 				enemies_killed += 1
@@ -629,7 +632,11 @@ func _clear(dir: Vector3) -> bool:
 # --- Human-like profile ------------------------------------------------------
 
 func _setup_profile() -> void:
-	survivor.bled_out.connect(func() -> void: bled_out += 1)
+	survivor.bled_out.connect(func() -> void:
+		bled_out += 1
+		# Count kills and hook damage before the respawn removes this encounter's enemies.
+		_hook_enemy_damage()
+		_track_enemies())
 	if prof.is_empty():
 		return
 	var allies := field.get_node("Allies").get_children()

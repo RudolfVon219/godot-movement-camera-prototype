@@ -117,6 +117,9 @@ jobs:
       - name: Run seeded RNG checks
         run: tests/run_godot_test.sh seeded_rng_test.gd
 
+      - name: Run respawn reset checks
+        run: tests/run_godot_test.sh respawn_revive_input_test.gd
+
       - name: Gameplay scripts use no global RNG
         run: |
           set -euo pipefail

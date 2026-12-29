@@ -16,7 +16,7 @@ Movement lets a player walk, sprint, jump, climb stairs and ramps, switch betwee
 
 - Open the project and press F5. The main scene is `scenes/main.tscn`.
 - Move with `W/Up, S/Down, A/Left, D/Right` relative to the camera.
-- Hold `Shift` to sprint, press `Space` to jump, press `Tab` to toggle heavy / light, press `R` to respawn.
+- Hold `Shift` to sprint, press `Space` to jump, press `Tab` to toggle heavy / light, press `R` to respawn. On the battlefield, the survivor's respawn also restarts the encounter; see [battlefield combat](./battlefield-combat.md).
 - Read the on-screen HUD help and the live status line.
 
 ## Driving it with smoke_test
