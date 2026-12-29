@@ -1,12 +1,16 @@
 class_name AllyRevive
 extends Node
-## Lets the survivor revive a downed ally by holding the interact action nearby.
+## Lets the survivor revive a downed ally by pressing and holding the interact action nearby.
 ##
 ## One owner for the player-driven revive, so Survivor movement code stays untouched. A revive
-## starts while interact is held, the survivor is FREE and a downed ally is within radius (flat
-## distance); the closest such ally is picked. Progress advances while interact stays held and the
-## survivor stays in range. It is cancelled, and progress resets, on release, leaving range, the
-## survivor being hit, dodging, leaving the FREE state (stagger, knockdown, downed), a respawn, or
+## starts only on a fresh press of interact (is_action_just_pressed), while the survivor is FREE and
+## a downed ally is within radius (flat distance); the closest such ally is picked, and the target
+## stays locked until the revive ends. Progress advances while interact stays held and the
+## survivor stays in range. A press made out of range, while not FREE, or that already started or
+## was cancelled is used up: keeping interact held never starts a revive later (walking into range,
+## after a respawn, or after a completed or cancelled revive); the player must release and press again.
+## It is cancelled, and progress resets, on release, leaving
+## range, the survivor being hit, dodging, leaving the FREE state (stagger, knockdown, downed), a respawn, or
 ## the ally getting up on its own. Allies still get up on their own after recover_time.
 
 signal revive_started(ally: AllyFighter)
@@ -30,6 +34,8 @@ var target: AllyFighter
 var _elapsed: float = 0.0
 ## Set by signals between ticks (a hit, a dodge, a respawn) and consumed on the next tick.
 var _interrupted: bool = false
+## The last press of interact already seen. A press starts at most one revive.
+var _press_seen: bool = false
 
 
 func _ready() -> void:
@@ -50,7 +56,8 @@ func _physics_process(delta: float) -> void:
 			return
 		_advance(delta)
 		return
-	if interrupted or not _held() or not _survivor_free():
+	var fresh := _take_fresh_press()
+	if interrupted or not fresh or not _held() or not _survivor_free():
 		return
 	var ally := closest_revivable_ally()
 	if ally == null:
@@ -124,14 +131,26 @@ func _complete() -> void:
 	revive_completed.emit(ally)
 
 
+## Ends the revive in progress, if any. revive_cancelled always fires; the ally is null when it
+## was freed.
 func _cancel() -> void:
+	if state != ReviveState.REVIVING:
+		return
 	var ally := target
 	state = ReviveState.IDLE
 	target = null
 	_elapsed = 0.0
-	if ally != null and is_instance_valid(ally):
+	if ally == null or not is_instance_valid(ally):
+		ally = null
+	else:
 		ally.revive_progress_changed.emit(0.0)
-		revive_cancelled.emit(ally)
+	revive_cancelled.emit(ally)
+
+
+## A hit, a dodge or a respawn cancels at once, so progress and the HUD clear before the next tick.
+func _interrupt() -> void:
+	_interrupted = true
+	_cancel()
 
 
 func _report_progress() -> void:
@@ -141,6 +160,17 @@ func _report_progress() -> void:
 
 func _held() -> bool:
 	return InputMap.has_action(ACTION) and Input.is_action_pressed(ACTION)
+
+
+## True once for each new press of interact. Every press is recorded, even when no revive can
+## start, so a press made out of range or while not FREE cannot start a revive later.
+func _take_fresh_press() -> bool:
+	if not InputMap.has_action(ACTION):
+		return false
+	var just := Input.is_action_just_pressed(ACTION)
+	var fresh := just and not _press_seen
+	_press_seen = just
+	return fresh
 
 
 func _survivor_free() -> bool:
@@ -153,12 +183,12 @@ func _flat_distance(ally: AllyFighter) -> float:
 
 
 func _on_survivor_hit(_hit: HitData, _applied: float) -> void:
-	_interrupted = true
+	_interrupt()
 
 
 func _on_survivor_dodged(_direction: Vector3) -> void:
-	_interrupted = true
+	_interrupt()
 
 
 func _on_survivor_respawn_starting() -> void:
-	_interrupted = true
+	_interrupt()

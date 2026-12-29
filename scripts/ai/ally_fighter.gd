@@ -129,9 +129,7 @@ func _physics_process(delta: float) -> void:
 			_brake(delta)
 			_down_left -= delta
 			if _down_left <= 0.0:
-				health.revive(recover_health_fraction)
-				_visual.rotation.x = 0.0
-				_set_state(State.FOLLOW)
+				_recover()
 		State.FOLLOW:
 			_update_follow(delta)
 			_update_weapon()
@@ -281,10 +279,15 @@ func can_be_revived() -> bool:
 func revive_now() -> void:
 	if state != State.DOWNED:
 		return
+	_recover()
+	revived_by_survivor.emit()
+
+
+## Gets a downed ally back up: recover_health_fraction of its health, upright, following again.
+func _recover() -> void:
 	health.revive(recover_health_fraction)
 	_visual.rotation.x = 0.0
 	_set_state(State.FOLLOW)
-	revived_by_survivor.emit()
 
 
 func get_state_name() -> String:

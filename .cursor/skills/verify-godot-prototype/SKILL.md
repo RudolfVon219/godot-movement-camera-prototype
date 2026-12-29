@@ -149,7 +149,7 @@ Player-path driving uses Godot Input Map actions, not internal setters, whenever
 - `sprint` (`Shift`), `jump` (`Space`), `toggle_profile` (`Tab`), `respawn` (`R`)
 - `dodge` (`C` / Right Mouse) on the battlefield only
 - `breathe` (`B`) on the battlefield only
-- `interact` (`E`, hold) revives a downed ally on the battlefield only
+- `interact` (`E`, press then hold) revives a downed ally on the battlefield only
 - `zoom_in` / `zoom_out` (mouse wheel)
 - Mouse look while the cursor is captured; `Escape` releases capture
 

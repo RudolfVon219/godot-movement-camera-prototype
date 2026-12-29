@@ -12,7 +12,7 @@ The battlefield slice lets a player survive a greybox route by moving: dodge inc
 - `bf-crescendo` fires once when the survivor touches the alarm, forces PEAK, and sends a hunting wave.
 - `bf-gates` loads dormant enemies out of camera view, strikes once per life at close range, unloads on backtrack, and stays idle during RELAX or in the safe room.
 - `bf-respawn` restarts the encounter after bleed-out, pressing `R`, or falling out of the world: stress 0, BUILD_UP, level-placed enemies restored, spawned enemies removed and gates IDLE. Adaptive difficulty carries over. Reviving the survivor keeps the current encounter.
-- `bf-ally-revive` lets the survivor revive the closest downed ally within 1.8 m by holding `interact` (`E`) for 3.0 s while free. Release, leaving range, a hit, a dodge, going down, a respawn, or the ally getting up on its own cancels it. The revived ally has `recover_health_fraction` of its health. Proof: `verify.sh drive respawn`.
+- `bf-ally-revive` lets the survivor revive the closest downed ally within 1.8 m by pressing `interact` (`E`) and holding it for 3.0 s while free. Each revive needs a fresh press; keeping `E` held never starts a revive by itself. The target locks at the start, and a revive works inside a safe room. Release, leaving range, a hit, a dodge, going down, a respawn, or the ally getting up on its own cancels it. The revived ally has `recover_health_fraction` of its health. Proof: `verify.sh drive respawn`.
 - `bf-playthrough` walks or sprints the route headless and prints one `RESULT` JSON line.
 
 ## How to get to it (user POV)
