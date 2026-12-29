@@ -609,6 +609,12 @@ func _update_stress(delta: float) -> void:
 
 func _update_difficulty(delta: float) -> void:
 	if phase == Phase.SAFE:
+		# Keep the goal distance current while the survivor moves inside the safe room, so the
+		# first sample after leaving compares against the exit position instead of a stale one.
+		# performance.step is not called here: safe-room time still does not change the estimate.
+		if goal != null:
+			var to_goal := goal.global_position - survivor.global_position
+			_last_goal_distance = Vector2(to_goal.x, to_goal.z).length()
 		return
 	var approach := NAN
 	if goal != null:
