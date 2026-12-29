@@ -739,6 +739,20 @@ func _settle(frames: int = 5) -> void:
 
 
 
+## Outside a safe room, one small step toward the goal shows whether the previous distance
+## sample was current. A dropped sample leaves progress_speed at zero.
+func _check_small_progress(f: Field, message: String) -> void:
+	var d := f.director
+	var away := f.survivor.global_position - d.goal.global_position
+	away.y = 0.0
+	f.survivor.global_position -= away.normalized() * 0.05
+	d.performance.progress_speed = 0.0
+	_tick(f)
+	var expected := (0.05 / STEP) * minf(1.0, STEP / d.performance.tuning.progress_window)
+	_check(absf(d.performance.progress_speed - expected) < 0.00001,
+		"%s (%.6f, expected %.6f)" % [message, d.performance.progress_speed, expected])
+
+
 func _check_safe_goal_distance() -> void:
 	# Case 1: walk in through the entrance, cross the room (more than 5 m), leave by the entrance.
 	var f := _load()
@@ -747,44 +761,34 @@ func _check_safe_goal_distance() -> void:
 	_place(f, 0.0, -112.0)
 	await _settle()
 	_walk(f, Vector3(0.0, 0.1, -112.0), Vector3(0.0, 0.1, -117.5), 60)
-	_check(not room.contains(f.survivor) and d.phase != Director.Phase.SAFE
-		and is_equal_approx(d._last_goal_distance, _goal_distance(f)),
-		"setup: walking up to the safe room keeps the goal distance current (%.2f m)" % d._last_goal_distance)
-	_walk(f, Vector3(0.0, 0.1, -117.5), Vector3(0.0, 0.1, -119.5), 20)
+	_check(not room.contains(f.survivor) and d.phase != Director.Phase.SAFE,
+		"setup: the survivor walked up to the safe room")
+	var progress_before := d.performance.progress_speed
+	_check_small_progress(f, "setup: walking up to the safe room keeps the goal distance current")
+	d.performance.progress_speed = progress_before
+	_walk(f, f.survivor.global_position, Vector3(0.0, 0.1, -119.5), 20)
 	await _settle()
 	_check(room.contains(f.survivor) and d.phase == Director.Phase.SAFE, "setup: the survivor walked into the safe room")
-	var entry_distance := d._last_goal_distance
 	var skill_safe := d.performance.skill
 	var progress_safe := d.performance.progress_speed
 	var level_safe := d.difficulty_level
 	# Cross to the back corner and back to the entrance side, over 5 m of movement.
 	_walk(f, Vector3(0.0, 0.1, -119.5), Vector3(7.0, 0.1, -132.0), 120)
-	var corner_distance := _goal_distance(f)
 	_walk(f, Vector3(7.0, 0.1, -132.0), Vector3(7.0, 0.1, -119.5), 120)
 	_check(d.phase == Director.Phase.SAFE and d.performance.skill == skill_safe
 		and d.performance.progress_speed == progress_safe and d.difficulty_level == level_safe,
 		"moving inside the safe room does not change the performance estimate or difficulty")
-	_check(is_equal_approx(d._last_goal_distance, _goal_distance(f)),
-		"the goal distance stays current while moving inside the safe room (stored %.2f, actual %.2f, corner was %.2f)"
-		% [d._last_goal_distance, _goal_distance(f), corner_distance])
 	# Leave through the entrance, 1 m outside, beside where the survivor came in.
 	_walk(f, Vector3(7.0, 0.1, -119.5), Vector3(7.0, 0.1, -117.5), 20)
 	await _settle()
 	_check(not room.contains(f.survivor) and d.phase != Director.Phase.SAFE, "setup: the survivor left the safe room")
-	var before_exit_sample := d._last_goal_distance
-	var exit_distance := _goal_distance(f)
-	var progress_before := d.performance.progress_speed
+	progress_before = d.performance.progress_speed
 	# First director tick after leaving, standing still.
 	_tick(f)
-	var jump := absf(before_exit_sample - exit_distance)
-	_check(jump <= Director.GOAL_TELEPORT_DISTANCE and absf(before_exit_sample - exit_distance) < 0.05,
-		"the first sample after leaving starts from the exit position, not a stale one (stored %.2f vs actual %.2f, entry was %.2f)"
-		% [before_exit_sample, exit_distance, entry_distance])
 	_check(absf(d.performance.progress_speed - progress_before) < 0.01,
 		"standing still after leaving is not read as a progress spike (%.4f -> %.4f)"
 		% [progress_before, d.performance.progress_speed])
-	_check(is_equal_approx(d._last_goal_distance, _goal_distance(f)),
-		"the goal distance is current after the first sample outside")
+	_check_small_progress(f, "a small step after the first sample outside is measured from the current distance")
 	# Walking on toward the goal afterwards is measured normally.
 	progress_before = d.performance.progress_speed
 	var start := f.survivor.global_position
@@ -810,47 +814,13 @@ func _check_safe_goal_distance() -> void:
 	await _settle()
 	_check(not room.contains(f.survivor) and d.phase != Director.Phase.SAFE,
 		"setup: the survivor left through the back of the safe room")
-	before_exit_sample = d._last_goal_distance
-	exit_distance = _goal_distance(f)
 	progress_before = d.performance.progress_speed
 	_tick(f)
-	jump = absf(before_exit_sample - exit_distance)
-	_check(jump <= Director.GOAL_TELEPORT_DISTANCE and absf(before_exit_sample - exit_distance) < 0.05,
-		"leaving by the far side: the first sample starts from the exit position (stored %.2f vs actual %.2f)"
-		% [before_exit_sample, exit_distance])
 	_check(absf(d.performance.progress_speed - progress_before) < 0.01,
 		"leaving by the far side and standing still is not a progress spike (%.4f -> %.4f)"
 		% [progress_before, d.performance.progress_speed])
 	await _drop(f)
 
-	# Case 4: the stored distance is from far away (the survivor was moved into the safe room in one
-	# step, e.g. a teleport), so a stale value differs from the exit by more than the teleport guard.
-	f = _load()
-	room = f.node.get_node("SafeRoom") as SafeRoom
-	d = f.director
-	_place(f, 0.0, -100.0)
-	await _settle()
-	_tick(f, 3)
-	_check(d.phase != Director.Phase.SAFE and is_equal_approx(d._last_goal_distance, _goal_distance(f)),
-		"setup: goal distance sampled outside, far from the safe room (%.2f m)" % d._last_goal_distance)
-	var far_distance := d._last_goal_distance
-	_place(f, 0.0, -126.0)
-	await _settle()
-	_check(room.contains(f.survivor) and d.phase == Director.Phase.SAFE, "setup: the survivor was moved into the safe room")
-	_tick(f, 30)
-	_walk(f, Vector3(0.0, 0.1, -126.0), Vector3(0.0, 0.1, -117.0), 60)
-	await _settle()
-	_check(not room.contains(f.survivor) and d.phase != Director.Phase.SAFE, "setup: the survivor left the safe room")
-	before_exit_sample = d._last_goal_distance
-	exit_distance = _goal_distance(f)
-	progress_before = d.performance.progress_speed
-	_tick(f)
-	_check(absf(before_exit_sample - exit_distance) <= Director.GOAL_TELEPORT_DISTANCE,
-		"after a move into the safe room, the first sample outside is not dropped as a teleport (stored %.2f vs actual %.2f, far sample %.2f)"
-		% [before_exit_sample, exit_distance, far_distance])
-	_check(is_equal_approx(d._last_goal_distance, exit_distance),
-		"after a move into the safe room, the first sample outside records the exit distance")
-	await _drop(f)
 	# Case 3: B1's reset clears the stored distance to NAN. Respawning inside a safe room must keep
 	# that cleared value at the reset, and the SAFE refresh then records the current distance.
 	f = _load()
@@ -864,6 +834,39 @@ func _check_safe_goal_distance() -> void:
 	_check(d.phase == Director.Phase.SAFE and is_nan(d._last_goal_distance),
 		"a respawn inside a safe room keeps SAFE and the reset's cleared goal distance")
 	_tick(f, 3)
-	_check(is_equal_approx(d._last_goal_distance, _goal_distance(f)),
-		"inside the safe room the cleared goal distance is refreshed (%.2f vs %.2f)" % [d._last_goal_distance, _goal_distance(f)])
+	start = f.survivor.global_position
+	_walk(f, start, start + Vector3(0.0, 0.0, 8.75), 100)
+	await _settle()
+	_check(not room.contains(f.survivor) and d.phase != Director.Phase.SAFE,
+		"setup: the survivor left the safe room after respawning inside it")
+	_check_small_progress(f, "after respawning inside the safe room, leaving measures progress from the refreshed distance")
+	await _drop(f)
+
+	# Case 4: the stored distance is from far away (the survivor was moved into the safe room in one
+	# step, e.g. a teleport), so a stale value differs from the exit by more than the teleport guard.
+	f = _load()
+	room = f.node.get_node("SafeRoom") as SafeRoom
+	d = f.director
+	_place(f, 0.0, -100.0)
+	await _settle()
+	_tick(f, 3)
+	_check(d.phase != Director.Phase.SAFE,
+		"setup: the survivor is outside, far from the safe room")
+	progress_before = d.performance.progress_speed
+	_check_small_progress(f, "setup: goal distance sampled outside, far from the safe room")
+	d.performance.progress_speed = progress_before
+	var far_distance := _goal_distance(f)
+	_place(f, 0.0, -126.0)
+	await _settle()
+	_check(room.contains(f.survivor) and d.phase == Director.Phase.SAFE, "setup: the survivor was moved into the safe room")
+	_tick(f, 30)
+	_walk(f, Vector3(0.0, 0.1, -126.0), Vector3(0.0, 0.1, -117.0), 60)
+	await _settle()
+	_check(not room.contains(f.survivor) and d.phase != Director.Phase.SAFE, "setup: the survivor left the safe room")
+	var exit_distance := _goal_distance(f)
+	_check(absf(far_distance - exit_distance) > Director.GOAL_TELEPORT_DISTANCE,
+		"setup: the distance before moving into the safe room differs from the exit by more than the teleport guard (%.2f vs %.2f)"
+		% [far_distance, exit_distance])
+	# Move on the first director tick outside: a preceding tick would replace even a stale baseline.
+	_check_small_progress(f, "after a move into the safe room, the first sample outside is not dropped as a teleport")
 	await _drop(f)
