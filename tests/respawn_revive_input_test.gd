@@ -1,7 +1,14 @@
 extends SceneTree
-## Milestone B checks for respawn and revive. B1: bleed-out and manual respawn (R) restart the
-## director's encounter while keeping adaptive difficulty. Revival keeps the current encounter.
-## B6 can extend this harness with ally-revive and gamepad checks.
+## Milestone B checks for respawn, revive and gamepad input (B6 harness).
+## B-T1: bleed-out reset -> _check_bleed_out(), _check_reset()
+## B-T2: difficulty kept -> _check_bleed_out(), _check_manual()
+## B-T3: reset twice -> _check_idempotence()
+## B-T4, B-T5: seeded RNG and no global RNG -> tests/seeded_rng_test.gd
+## B-T6: goal distance after leaving a safe room -> _check_safe_goal_distance()
+## B-T7: ally revive -> _check_ally_revive()
+## B-T8: gamepad map and right-stick camera -> _check_gamepad_map(), _check_gamepad_play()
+## B-T9: existing suites -> .github/workflows/smoke-test.yml, .cursor/skills/verify-godot-prototype/verify.sh
+## B-T10: design guards -> _check_design_guards(), _check_gamepad_map() (no adaptive toggle)
 ## Run: godot --headless --path . --script res://tests/respawn_revive_input_test.gd
 
 const BATTLEFIELD := preload("res://scenes/battlefield.tscn")
@@ -56,6 +63,7 @@ func _run() -> void:
 	await _check_gamepad_map()
 	await _check_gamepad_play()
 	await _check_gamepad_revive()
+	await _check_design_guards()
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
 	else:
@@ -782,7 +790,7 @@ func _check_safe_goal_distance() -> void:
 	_walk(f, Vector3(7.0, 0.1, -132.0), Vector3(7.0, 0.1, -119.5), 120)
 	_check(d.phase == Director.Phase.SAFE and d.performance.skill == skill_safe
 		and d.performance.progress_speed == progress_safe and d.difficulty_level == level_safe,
-		"moving inside the safe room does not change the performance estimate or difficulty")
+		"B-T6: moving inside the safe room does not change the performance estimate or difficulty")
 	# Leave through the entrance, 1 m outside, beside where the survivor came in.
 	_walk(f, Vector3(7.0, 0.1, -119.5), Vector3(7.0, 0.1, -117.5), 20)
 	await _settle()
@@ -791,9 +799,9 @@ func _check_safe_goal_distance() -> void:
 	# First director tick after leaving, standing still.
 	_tick(f)
 	_check(absf(d.performance.progress_speed - progress_before) < 0.01,
-		"standing still after leaving is not read as a progress spike (%.4f -> %.4f)"
+		"B-T6: standing still after leaving is not read as a progress spike (%.4f -> %.4f)"
 		% [progress_before, d.performance.progress_speed])
-	_check_small_progress(f, "a small step after the first sample outside is measured from the current distance")
+	_check_small_progress(f, "B-T6: a small step after the first sample outside is measured from the current distance")
 	# Walking on toward the goal afterwards is measured normally.
 	progress_before = d.performance.progress_speed
 	var start := f.survivor.global_position
@@ -822,7 +830,7 @@ func _check_safe_goal_distance() -> void:
 	progress_before = d.performance.progress_speed
 	_tick(f)
 	_check(absf(d.performance.progress_speed - progress_before) < 0.01,
-		"leaving by the far side and standing still is not a progress spike (%.4f -> %.4f)"
+		"B-T6: leaving by the far side and standing still is not a progress spike (%.4f -> %.4f)"
 		% [progress_before, d.performance.progress_speed])
 	await _drop(f)
 
@@ -873,7 +881,7 @@ func _check_safe_goal_distance() -> void:
 		"setup: the distance before moving into the safe room differs from the exit by more than the teleport guard (%.2f vs %.2f)"
 		% [far_distance, exit_distance])
 	# Move on the first director tick outside: a preceding tick would replace even a stale baseline.
-	_check_small_progress(f, "after a move into the safe room, the first sample outside is not dropped as a teleport")
+	_check_small_progress(f, "B-T6: after a move into the safe room, the first sample outside is not dropped as a teleport")
 	await _drop(f)
 
 # --- B4: the survivor revives a downed ally ---------------------------------------------------
@@ -1839,4 +1847,47 @@ func _check_gamepad_revive() -> void:
 	_check(_revive_state(f) == "IDLE" and ally.state == AllyFighter.State.DOWNED,
 		"B5: gamepad X pressed out of range and held does not start a revive on entering range (%s)" % _revive_state(f))
 	_pad_button(JOY_BUTTON_X, false)
+	await _drop(f)
+
+const PICKUP_NAMES: Array[String] = ["pickup", "healthpack", "healthkit", "medkit", "medpack", "collectible", "collectable", "powerup"]
+
+
+func _looks_like_pickup(text: String) -> bool:
+	var normal := text.to_lower().replace("_", "").replace("-", "").replace(" ", "")
+	for name_part in PICKUP_NAMES:
+		if normal.contains(name_part):
+			return true
+	return false
+
+
+func _check_design_guards() -> void:
+	var f := _load()
+	var p := f.survivor
+	_check(is_equal_approx(p.dodge_speed, 11.0) and is_equal_approx(p.dodge_duration, 0.32)
+		and is_equal_approx(p.iframe_duration, 0.24),
+		"B-T10: heavy dodge keeps speed 11.0, duration 0.32 and iframes 0.24 (%.2f, %.2f, %.2f)"
+		% [p.dodge_speed, p.dodge_duration, p.iframe_duration])
+
+	var pickups := PackedStringArray()
+	var nodes: Array[Node] = [f.node]
+	while not nodes.is_empty():
+		var n: Node = nodes.pop_back()
+		nodes.append_array(n.get_children(true))
+		var labels := PackedStringArray([String(n.name), n.scene_file_path])
+		for group: StringName in n.get_groups():
+			labels.append(String(group))
+		for label in labels:
+			if _looks_like_pickup(label):
+				pickups.append(String(f.node.get_path_to(n)))
+				break
+	var scene_text := FileAccess.get_file_as_string(BATTLEFIELD.resource_path)
+	for line in scene_text.split("
+"):
+		if line.begins_with("[node ") or line.begins_with("[ext_resource "):
+			if _looks_like_pickup(line):
+				pickups.append(line)
+	for dependency in ResourceLoader.get_dependencies(BATTLEFIELD.resource_path):
+		if _looks_like_pickup(dependency):
+			pickups.append(dependency)
+	_check(not scene_text.is_empty() and pickups.is_empty(), "B-T10: the battlefield has no pickup nodes or scenes (%s)" % ", ".join(pickups))
 	await _drop(f)
