@@ -607,13 +607,23 @@ func _update_stress(delta: float) -> void:
 		add_stress(-stress_decay_per_second * delta)
 
 
+## Horizontal distance from the survivor to the goal. Only called when there is a goal.
+func _goal_flat_distance() -> float:
+	var to_goal := goal.global_position - survivor.global_position
+	return Vector2(to_goal.x, to_goal.z).length()
+
+
 func _update_difficulty(delta: float) -> void:
 	if phase == Phase.SAFE:
+		# Keep the goal distance current while the survivor moves inside the safe room, so the
+		# first sample after leaving compares against the exit position instead of a stale one.
+		# performance.step is not called here: safe-room time still does not change the estimate.
+		if goal != null:
+			_last_goal_distance = _goal_flat_distance()
 		return
 	var approach := NAN
 	if goal != null:
-		var to_goal := goal.global_position - survivor.global_position
-		var d := Vector2(to_goal.x, to_goal.z).length()
+		var d := _goal_flat_distance()
 		if not is_nan(_last_goal_distance) and delta > 0.0:
 			var closed := _last_goal_distance - d
 			# Respawn, bleed-out and other teleports jump tens of metres in one frame.
