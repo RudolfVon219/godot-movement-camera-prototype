@@ -108,6 +108,9 @@ jobs:
       - name: Run crowd avoidance checks
         run: tests/run_godot_test.sh crowd_arena_test.gd
 
+      - name: Run safe-room door checks
+        run: tests/run_godot_test.sh safe_room_door_test.gd
+
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot
 

@@ -50,5 +50,5 @@ Preconditions:
 - Gate loads depend on camera facing and `SightCheck`. Closets the camera can see are not used. A playthrough without `--gateroute` may miss gate openings.
 - `--seed=0` is not a playthrough flag default; playthrough `--seed` defaults to `1`. Director `gate_seed` `0` in the scene means a new random seed each rendered run, so two F6 sessions can arm different gates.
 - `tests/check_playthrough.sh` already runs many Godot processes. Do not start a second copy in the same checkout.
-- Enemies can follow the survivor into the safe room. Safe-room proof is "no new director spawns and health returns", not "no enemy can enter".
-- There is no safe-room door and no finale set piece. Do not fail verification for those missing pieces.
+- The safe-room door barrier (enemy-only physics layer 9) keeps enemies out of the safe room, and enemies drop a target that is inside. Safe-room proof also includes `verify.sh drive door`.
+- There is no finale set piece. Do not fail verification for that missing piece.
