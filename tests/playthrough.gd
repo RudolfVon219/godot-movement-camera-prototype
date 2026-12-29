@@ -209,7 +209,7 @@ func _initialize() -> void:
 	stage = int(_arg("profile-stage", "5"))
 	if not prof.is_empty():
 		bot_rng = RandomNumberGenerator.new()
-		bot_rng.seed = int(_arg("botseed", str(hash([seed_value, profile_name]))))
+		bot_rng.seed = int(_arg("botseed", str(SeedMix.for_name(seed_value, profile_name))))
 	field = (load("res://scenes/battlefield.tscn") as PackedScene).instantiate()
 	# The director and its gates draw from the director's own RNG, not the global one, so the
 	# run seed goes to spawn_seed. Set before add_child, so Director._ready seeds from it.

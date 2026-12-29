@@ -93,7 +93,8 @@ const GOAL_TELEPORT_DISTANCE: float = 5.0
 @export_group("Gates")
 ## Gate children of this node are the ambush gates along the route (see Gate).
 @export var gates: Node3D
-## Seeds the choice of live gates and their strength. 0 picks a new seed every run.
+## Seeds the choice of live gates and their strength. A nonzero value overrides spawn_seed.
+## 0 derives the gate plan from spawn_seed (a draw from the director's rng).
 @export var gate_seed: int = 0
 ## How many gates are live on a run (the rest stay quiet): a random number between these two.
 @export_range(0, 12, 1) var min_live_gates: int = 2:
@@ -134,12 +135,15 @@ const GOAL_TELEPORT_DISTANCE: float = 5.0
 ## Seeds every random choice the director and its gates make: spawn points, brute rolls, and
 ## (when gate_seed is 0) the gate plan and closet order. 0 picks a new random seed every run,
 ## so live play differs between runs. Tests and the playthrough bot set it for repeatable runs.
+## Assigning it after _ready restarts the director's sequence and replans the gates; a nonzero
+## gate_seed keeps its own plan.
 @export var spawn_seed: int = 0:
 	set(value):
 		spawn_seed = value
 		# Set before entering the tree, _ready seeds. Set later (a tuning flag), reseed now.
 		if is_node_ready():
 			seed_rng()
+			_reset_gates_for_new_seed()
 
 @export_group("Safe room")
 ## Stress lost per second inside a safe room.
@@ -208,7 +212,30 @@ func seed_rng() -> void:
 		rng.seed = spawn_seed
 	else:
 		rng.randomize()
-		last_spawn_seed = rng.seed
+		_record_random_seed()
+
+
+## Records the randomized seed. spawn_seed 0 means "pick a random seed", so a recorded seed of 0
+## could not be replayed: remap it to 1 and apply that value to the generator as well.
+func _record_random_seed() -> void:
+	if rng.seed == 0:
+		rng.seed = 1
+	last_spawn_seed = rng.seed
+
+
+## Replans every gate after spawn_seed changed mid-run. Dormant gate enemies are removed so the
+## next load follows the new seed; enemies already awake and finished gates are left as they are.
+func _reset_gates_for_new_seed() -> void:
+	if gates != null:
+		for child in gates.get_children():
+			if child is Gate:
+				(child as Gate).unload_for_reseed()
+	plan_gates()
+	if is_inside_tree():
+		for node in get_tree().get_nodes_in_group(Gate.GROUP):
+			var gate := node as Gate
+			if gate != null and gate.director == self:
+				gate.reseed_fallback()
 
 func add_stress(amount: float) -> void:
 	stress = clampf(stress + amount, 0.0, 100.0)
@@ -276,8 +303,9 @@ func spawn_enemy() -> Enemy:
 
 
 ## Picks which gates are live on this run and how many enemies each plans to send, using a
-## seeded RandomNumberGenerator: the same seed always gives the same plan. A seed of 0 uses
-## a fresh random seed. Returns the live gates.
+## seeded RandomNumberGenerator: the same seed always gives the same plan. A seed of 0 derives
+## the plan seed from spawn_seed (a draw from the director's rng), which is random only when
+## spawn_seed is 0. Returns the live gates.
 func plan_gates(seed_value: int = gate_seed) -> Array[Gate]:
 	var live: Array[Gate] = []
 	if gates == null:
@@ -310,8 +338,8 @@ func plan_gates(seed_value: int = gate_seed) -> Array[Gate]:
 		# Each gate shuffles its closets with its own generator, seeded from this plan, so the
 		# closet order follows the seed and does not depend on which gate loads first.
 		var closet_rng := RandomNumberGenerator.new()
-		closet_rng.seed = hash([last_gate_seed, i])
-		all[i].rng = closet_rng
+		closet_rng.seed = SeedMix.for_index(last_gate_seed, i)
+		all[i].set_planned_rng(closet_rng)
 	return live
 
 

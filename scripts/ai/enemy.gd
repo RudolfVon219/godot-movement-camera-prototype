@@ -267,6 +267,11 @@ func is_ambushing() -> bool:
 	return state == State.AMBUSH
 
 
+## True when an ambushing enemy was hit or called and is about to rise.
+func is_waking() -> bool:
+	return state == State.AMBUSH and _spring_left >= 0.0
+
+
 func is_dead() -> bool:
 	return state == State.DEAD
 

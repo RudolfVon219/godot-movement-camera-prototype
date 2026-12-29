@@ -346,7 +346,7 @@ cmd_drive() {
   [ -f "$READY_STAMP" ] || die "not launched; run verify.sh launch first"
   local bin harness="${1:-}"
   bin="$(resolve_godot)" || die "Godot binary not found"
-  [ -n "$harness" ] || die "usage: verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|spawn|playthrough-check|playthrough|ci> [args]"
+  [ -n "$harness" ] || die "usage: verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|spawn|seeded-rng|playthrough-check|playthrough|ci> [args]"
   shift || true
   ensure_dirs
 
@@ -475,8 +475,8 @@ cmd_drive() {
         fi
         echo "PASS  battlefield smoke placements use named offsets"
         # Coupled to smoke-test.yml step "Gameplay scripts use no global RNG"
-        require_workflow_pattern "grep -rnE --include='*.gd' '(^|[^A-Za-z0-9_.])(randf|randi)\(|pick_random\(|\.shuffle\(' scripts"
-        if grep -rnE --include='*.gd' '(^|[^A-Za-z0-9_.])(randf|randi)\(|pick_random\(|\.shuffle\(' scripts; then
+        require_workflow_pattern "grep -rnE --include='*.gd' '(^|[^A-Za-z0-9_.])(randf|randfn|randi|randomize|seed)\(|pick_random\(|\.shuffle\(' scripts"
+        if grep -rnE --include='*.gd' '(^|[^A-Za-z0-9_.])(randf|randfn|randi|randomize|seed)\(|pick_random\(|\.shuffle\(' scripts; then
           echo "FAIL  gameplay scripts use the global RNG"
           exit 1
         fi
@@ -567,7 +567,7 @@ Usage:
   verify.sh doctor
   verify.sh launch
   verify.sh launch --rendered [main|battlefield]
-  verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|spawn|playthrough-check|playthrough|ci> [playthrough args]
+  verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|spawn|seeded-rng|playthrough-check|playthrough|ci> [playthrough args]
   verify.sh evidence
   verify.sh cleanup
 EOF

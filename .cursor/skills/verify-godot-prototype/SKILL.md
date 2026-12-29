@@ -118,7 +118,7 @@ Doctor must have passed and launch must have imported the project. Drive with th
 | Crowd avoidance | `verify.sh drive crowd` | RVO avoidance cuts enemy overlap, per-body radii, repeat determinism |
 | Safe-room door | `verify.sh drive door` | Enemies and their strikes stay out of the safe room; survivor and allies pass through |
 | Spawn3 and kill height | `verify.sh drive spawn` | Spawn3 clear of Gate1WallR and on the navmesh; enemies below `kill_height` die, allies return to their leader |
-| Seeded RNG | `verify.sh drive seeded-rng` | Same `spawn_seed` repeats spawn points, brutes, gate plan and closet order regardless of the global seed; no global RNG in `scripts` |
+| Seeded RNG | `verify.sh drive seeded-rng` | Same `spawn_seed` repeats spawn points, brutes, gate plan and closet order regardless of the global seed, including mid-run reseeding and replay of a random seed; fixed mixer golden values; no global RNG in `scripts` |
 | Full CI suite | `verify.sh drive ci` | Every check in `.github/workflows/smoke-test.yml`. Static greps in `verify.sh` are coupled to that workflow and fail if a pattern drifts. |
 
 Raw harness commands (same binaries CI uses):

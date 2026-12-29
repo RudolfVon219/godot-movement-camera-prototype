@@ -82,6 +82,8 @@ var enemies: Array[Enemy] = []
 var rng: RandomNumberGenerator
 
 var _retry_left: float = 0.0
+## True when this gate derived its own generator because the Director did not plan it.
+var _uses_fallback_rng := false
 
 
 func _ready() -> void:
@@ -246,14 +248,42 @@ func _shuffle(points: Array[Node3D]) -> void:
 		points[j] = swap
 
 
+## Sets the generator the Director planned for this gate.
+func set_planned_rng(value: RandomNumberGenerator) -> void:
+	rng = value
+	_uses_fallback_rng = false
+
+
+## Removes dormant enemies when the Director's seed changes. Enemies that already woke up (or
+## are waking up) stay, and fired or skipped gates remain finished.
+func unload_for_reseed() -> void:
+	if state != State.LOADED:
+		return
+	for enemy in enemies:
+		if is_instance_valid(enemy) and enemy.is_ambushing() and not enemy.is_waking():
+			enemy.queue_free()
+	enemies.clear()
+	_set_state(State.IDLE)
+
+
+## Called by the Director when its seed changes: restarts an unplanned gate's generator.
+func reseed_fallback() -> void:
+	if not _uses_fallback_rng or director == null:
+		return
+	rng = RandomNumberGenerator.new()
+	rng.seed = SeedMix.for_name(director.last_spawn_seed, String(name))
+	unload_for_reseed()
+
+
 func _closet_rng() -> RandomNumberGenerator:
 	if rng != null:
 		return rng
 	rng = RandomNumberGenerator.new()
 	if director != null:
 		# The Director did not plan this gate (it is not under the Director's gates node).
-		# Derive a seed from the director's seed so the order still follows it.
-		rng.seed = hash([director.last_spawn_seed, String(name)])
+		# Derive a seed from the director's seed and the gate's name so the order still follows it.
+		rng.seed = SeedMix.for_name(director.last_spawn_seed, String(name))
+		_uses_fallback_rng = true
 	else:
 		rng.randomize()
 	return rng

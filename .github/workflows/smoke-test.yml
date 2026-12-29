@@ -120,7 +120,7 @@ jobs:
       - name: Gameplay scripts use no global RNG
         run: |
           set -euo pipefail
-          if grep -rnE --include='*.gd' '(^|[^A-Za-z0-9_.])(randf|randi)\(|pick_random\(|\.shuffle\(' scripts; then
+          if grep -rnE --include='*.gd' '(^|[^A-Za-z0-9_.])(randf|randfn|randi|randomize|seed)\(|pick_random\(|\.shuffle\(' scripts; then
             echo "::error::gameplay code must draw from its own RandomNumberGenerator (Director.rng), not the global RNG"
             exit 1
           fi
