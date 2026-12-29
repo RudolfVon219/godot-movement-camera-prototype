@@ -45,6 +45,11 @@ func _run() -> void:
 	await _check_revive()
 	await _check_safe_room()
 	await _check_fall()
+	await _check_scene_order()
+	await _check_reentrancy()
+	await _check_pre_reset_kills()
+	await _check_recreation_data()
+	await _check_rng_unchanged()
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
 	else:
@@ -52,13 +57,27 @@ func _run() -> void:
 	quit(0 if _failures == 0 else 1)
 
 
-func _load(gate_seed: int = 0) -> Field:
+## director_before names the sibling the Director is moved in front of before the scene enters the
+## tree, to check that the reset does not depend on the saved scene order.
+func _load(gate_seed: int = 0, director_before: String = "", before_enter: Callable = Callable()) -> Field:
 	var f := Field.new()
 	f.node = BATTLEFIELD.instantiate()
 	f.director = f.node.get_node("Director") as Director
+	if director_before != "":
+		# Moving a node in an instantiated scene keeps its ready order, so save and reload the
+		# reordered scene, as the editor would after dragging the Director in the scene dock.
+		f.node.move_child(f.director, f.node.get_node(director_before).get_index())
+		var packed := PackedScene.new()
+		var pack_error := packed.pack(f.node)
+		assert(pack_error == OK)
+		f.node.free()
+		f.node = packed.instantiate()
+		f.director = f.node.get_node("Director") as Director
 	f.director.spawn_seed = SEED
 	f.director.gate_seed = gate_seed
 	f.director.adaptive = true
+	if before_enter.is_valid():
+		before_enter.call(f.node)
 	root.add_child(f.node)
 	f.survivor = f.node.get_node("Survivor") as Survivor
 	f.survivor.set_physics_process(false)
@@ -536,4 +555,156 @@ func _check_fall() -> void:
 	_check(f.counts["run_reset"] == 1 and not f.survivor.is_downed(),
 		"respawning after falling out of the world also resets the encounter once")
 	_check_reset(f, "survivor fall", previous)
+	await _drop(f)
+
+
+func _level_names(f: Field) -> Array[String]:
+	var names: Array[String] = []
+	for n in f.node.get_node("Enemies").get_children():
+		if _alive(n):
+			names.append(String(n.name))
+	names.sort()
+	return names
+
+
+func _check_scene_order() -> void:
+	for before: String in ["Enemies", "Survivor", "NavigationRegion3D"]:
+		var f := _load(0, before)
+		await process_frame
+		var recorded: int = f.director._level_enemies.size()
+		_check(f.node.get_node("Director").get_index() < f.node.get_node(before).get_index(),
+			"setup: the Director is saved before %s" % before)
+		_check(recorded == f.initial.size(),
+			"Director before %s: the level-enemy snapshot records both level enemies (%d)" % [before, recorded])
+		var enemy := _placed(f, "Enemy1")
+		var brute := _placed(f, "Brute1")
+		enemy.corpse_time = SHORT_CORPSE
+		enemy.health.apply_damage(KILL_DAMAGE)
+		brute.global_position.y = brute.kill_height - 1.0
+		brute._move_and_slide()
+		await create_timer(WAIT_CORPSE).timeout
+		await physics_frame
+		_press_r(f)
+		# Check at once: recreated enemies run their own physics and would walk off their spawn.
+		_check_reset(f, "Director before " + before, [] as Array[int])
+		await process_frame
+		await process_frame
+		_check(_level_names(f) == ["Brute1", "Enemy1"],
+			"Director before %s: a reset restores removed level enemies (%s)" % [before, _level_names(f)])
+		await _drop(f)
+
+
+func _check_reentrancy() -> void:
+	var f := _load()
+	var previous := _disturb(f)
+	var d := f.director
+	var nested := [0]
+	var again := func(_a: Variant = null, _b: Variant = null) -> void:
+		if nested[0] == 0:
+			nested[0] = 1
+			d.reset_after_bleed_out()
+	d.phase_changed.connect(again)
+	for g in _gates(f):
+		if g.has_signal("state_changed"):
+			g.state_changed.connect(again)
+	_press_r(f)
+	_check(nested[0] == 1, "setup: a listener ran during the reset and asked for another reset")
+	_check(f.counts["run_reset"] == 1,
+		"a reset requested from inside a reset is ignored (%d run_reset)" % f.counts["run_reset"])
+	_check_reset(f, "re-entrant reset", previous)
+	_press_r(f)
+	_check(f.counts["run_reset"] == 2, "a later respawn still resets the encounter")
+	await _drop(f)
+
+
+func _check_pre_reset_kills() -> void:
+	var src := FileAccess.get_file_as_string("res://tests/playthrough.gd")
+	_check(src.contains("respawn_starting"), "the playthrough counts kills from the pre-reset signal")
+	for how: String in ["manual R", "fall"]:
+		var f := _load()
+		var enemy := _placed(f, "Enemy1")
+		var seen := {"dead_in_group": false, "calls": 0}
+		if f.survivor.has_signal("respawn_starting"):
+			f.survivor.connect("respawn_starting", func() -> void:
+				seen["calls"] += 1
+				seen["dead_in_group"] = enemy.is_dead() and enemy.is_in_group(Enemy.GROUP))
+		enemy.health.apply_damage(KILL_DAMAGE)
+		if how == "manual R":
+			_press_r(f)
+		else:
+			f.survivor.global_position.y = f.survivor.kill_height - 1.0
+			f.survivor._physics_process(STEP)
+		_check(seen["calls"] == 1 and seen["dead_in_group"],
+			"%s: a pre-reset signal fires once, while an enemy killed just before is still dead and in the enemy group" % how)
+		await _drop(f)
+	# Bleed-out respawns too, and bled_out comes before the respawn.
+	var f := _load()
+	var calls := [0]
+	if f.survivor.has_signal("respawn_starting"):
+		f.survivor.connect("respawn_starting", func() -> void: calls[0] += 1)
+	f.survivor.bleed_out_time = SHORT_BLEED
+	_kill_survivor(f)
+	f.survivor._tick_timers(1.0)
+	_check(calls[0] == 1 and f.counts["bled_out"] == 1, "bleed-out: the pre-reset signal fires once")
+	await _drop(f)
+
+
+func _check_recreation_data() -> void:
+	# Scene groups and metadata are on the enemy when the scene starts, as a saved scene has them.
+	var f := _load(0, "", func(node: Node) -> void:
+		var placed := node.get_node("Enemies/Enemy1")
+		placed.add_to_group("level_extra", true)
+		placed.set_meta("note", "kept"))
+	var enemy := _placed(f, "Enemy1")
+	var brute := _placed(f, "Brute1")
+	_check(enemy.is_in_group("level_extra") and enemy.get_meta("note", "") == "kept",
+		"setup: Enemy1 starts with an extra group and metadata")
+	var owner_before := enemy.owner
+	_check(owner_before == f.node, "setup: a level enemy is owned by the battlefield root")
+	enemy.corpse_time = SHORT_CORPSE
+	enemy.health.apply_damage(KILL_DAMAGE)
+	brute.global_position.y = brute.kill_height - 1.0
+	brute._move_and_slide()
+	await create_timer(WAIT_CORPSE).timeout
+	await physics_frame
+	_press_r(f)
+	await process_frame
+	await process_frame
+	enemy = _placed(f, "Enemy1")
+	_check(enemy != null and enemy.is_in_group("level_extra"), "a recreated level enemy keeps its scene groups")
+	_check(enemy != null and enemy.has_meta("note") and enemy.get_meta("note") == "kept",
+		"a recreated level enemy keeps its metadata")
+	_check(enemy != null and enemy.owner == owner_before, "a recreated level enemy keeps its owner")
+	_check(enemy != null and enemy.is_in_group(Enemy.GROUP), "a recreated level enemy is in the enemy group")
+	await _drop(f)
+
+	# A record whose parent is gone cannot be rebuilt; the reset must survive it.
+	f = _load()
+	enemy = _placed(f, "Enemy1")
+	enemy.corpse_time = SHORT_CORPSE
+	enemy.health.apply_damage(KILL_DAMAGE)
+	await create_timer(WAIT_CORPSE).timeout
+	await physics_frame
+	var container := f.node.get_node("Enemies")
+	container.get_parent().remove_child(container)
+	container.free()
+	f.director.reset_after_bleed_out()
+	_check(true, "a reset with a missing level-enemy parent does not crash")
+	f.node.queue_free()
+	await process_frame
+	await process_frame
+
+
+func _check_rng_unchanged() -> void:
+	var f := _load()
+	var d := f.director
+	_disturb(f)
+	var state := d.rng.state
+	var seed_before := d.rng.seed
+	_press_r(f)
+	_check(d.rng.state == state and d.rng.seed == seed_before, "a reset does not advance or reseed the director rng")
+	d.plan_gates(0, true)
+	var plan := _plan(f)
+	_press_r(f)
+	_check(d.last_gate_seed == 0 and _plan(f) == plan, "a gate plan whose seed is 0 is kept across a reset")
 	await _drop(f)

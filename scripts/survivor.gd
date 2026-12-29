@@ -17,6 +17,10 @@ signal downed
 signal revived
 ## Emitted when a downed survivor is not revived before bleed_out_time.
 signal bled_out
+## Emitted at the start of every respawn (bleed-out, manual respawn or falling out of the world),
+## before respawned resets the encounter and removes its enemies. Listeners that record kills or
+## damage use it so nothing from the ending encounter is missed.
+signal respawn_starting
 ## Emitted after every respawn: bleed-out, manual respawn or falling out of the world.
 signal respawned
 ## Breathing hooks (for a breathing sound and the HUD). started fires when the breathe action
@@ -215,6 +219,7 @@ func respawn() -> void:
 	_dodge_cooldown_left = 0.0
 	_set_state(State.FREE)
 	_update_invulnerability()
+	respawn_starting.emit()
 	respawned.emit()
 
 

@@ -633,8 +633,10 @@ func _clear(dir: Vector3) -> bool:
 
 func _setup_profile() -> void:
 	survivor.bled_out.connect(func() -> void:
-		bled_out += 1
-		# Count kills and hook damage before the respawn removes this encounter's enemies.
+		bled_out += 1)
+	# Count kills and hook damage before any respawn (bleed-out, R or a fall) removes this
+	# encounter's enemies.
+	survivor.respawn_starting.connect(func() -> void:
 		_hook_enemy_damage()
 		_track_enemies())
 	if prof.is_empty():

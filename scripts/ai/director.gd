@@ -186,9 +186,16 @@ class LevelEnemy:
 	var spawn_transform: Transform3D
 	var properties: Dictionary = {}
 	var max_health: float = 0.0
+	## Groups the enemy was in when it was recorded (Enemy.GROUP and NoiseBus.GROUP are rejoined in _ready).
+	var groups: Array[StringName] = []
+	var meta: Dictionary = {}
+	var owner_id: int = 0
 
 
 var _level_enemies: Array[LevelEnemy] = []
+var _level_enemies_recorded: bool = false
+## True while reset_after_bleed_out runs, so a listener it notifies cannot start a nested reset.
+var _resetting: bool = false
 
 
 func _ready() -> void:
@@ -202,15 +209,43 @@ func _ready() -> void:
 		difficulty_tuning = DifficultyTuning.new()
 	performance = PlayerPerformance.new(difficulty_tuning)
 	if survivor != null:
-		survivor.health.damaged.connect(_on_survivor_damaged)
-		survivor.downed.connect(performance.note_down)
-		survivor.dodged.connect(func(_direction: Vector3) -> void: performance.note_dodge())
-		survivor.respawned.connect(reset_after_bleed_out)
+		# survivor.health is set in the survivor's own ready step, which has not run yet when the
+		# Director is saved before the Survivor.
+		if survivor.is_node_ready():
+			_connect_survivor()
+		else:
+			survivor.ready.connect(_connect_survivor, CONNECT_ONE_SHOT)
 	if enemy_container == null:
 		enemy_container = get_parent() as Node3D
+	_schedule_level_enemy_snapshot()
+	plan_gates()
+
+
+func _connect_survivor() -> void:
+	survivor.health.damaged.connect(_on_survivor_damaged)
+	survivor.downed.connect(performance.note_down)
+	survivor.dodged.connect(func(_direction: Vector3) -> void: performance.note_dodge())
+	survivor.respawned.connect(reset_after_bleed_out)
+
+
+## Level enemies join Enemy.GROUP in their own _ready, which runs after the Director's when the
+## Director is saved before them. The scene root becomes ready after every node in the scene, so
+## record them then; a Director added to a scene that is already ready records them on the next
+## idle frame. Either way this runs before the first physics frame, so before any respawn or spawn.
+func _schedule_level_enemy_snapshot() -> void:
+	var scene_root: Node = owner if owner != null else get_parent()
+	if scene_root != null and not scene_root.is_node_ready():
+		scene_root.ready.connect(_record_level_enemies, CONNECT_ONE_SHOT)
+	else:
+		_record_level_enemies.call_deferred()
+
+
+func _record_level_enemies() -> void:
+	if _level_enemies_recorded or not is_inside_tree():
+		return
+	_level_enemies_recorded = true
 	for node in get_tree().get_nodes_in_group(Enemy.GROUP):
 		_remember_level_enemy(node as Enemy)
-	plan_gates()
 
 
 func _physics_process(delta: float) -> void:
@@ -261,8 +296,10 @@ func _reset_gates_for_new_seed() -> void:
 ## Starts the encounter over after the survivor respawns. Adaptive difficulty and the performance
 ## record are kept: going down is evidence of how the survivor is doing.
 func reset_after_bleed_out() -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or _resetting:
 		return
+	_resetting = true
+	_record_level_enemies()
 	stress = 0.0
 	_safe_room_count = 0
 	if survivor != null and is_instance_valid(survivor):
@@ -309,6 +346,7 @@ func reset_after_bleed_out() -> void:
 	if gates != null:
 		plan_gates(last_gate_seed, true)
 	run_reset.emit()
+	_resetting = false
 
 
 func _remember_level_enemy(enemy: Enemy) -> void:
@@ -327,19 +365,34 @@ func _remember_level_enemy(enemy: Enemy) -> void:
 		if (usage & PROPERTY_USAGE_SCRIPT_VARIABLE) != 0 and (usage & PROPERTY_USAGE_EDITOR) != 0:
 			var key: String = property["name"]
 			record.properties[key] = enemy.get(key)
+	for group in enemy.get_groups():
+		record.groups.append(group)
+	for key in enemy.get_meta_list():
+		record.meta[key] = enemy.get_meta(key)
+	if enemy.owner != null:
+		record.owner_id = enemy.owner.get_instance_id()
 	_level_enemies.append(record)
 
 
 ## Builds a level-placed enemy again from its scene after its corpse was removed.
 func _recreate_level_enemy(record: LevelEnemy, old: Enemy) -> void:
-	if record.scene_path == "" or not is_instance_id_valid(record.parent_id):
+	if record.scene_path == "":
+		push_warning("Director: cannot restore level enemy %s: it was not saved as a scene instance." % record.name)
+		return
+	if not is_instance_id_valid(record.parent_id):
+		push_warning("Director: cannot restore level enemy %s: its parent is gone." % record.name)
 		return
 	var parent := instance_from_id(record.parent_id) as Node
 	var scene := load(record.scene_path) as PackedScene
-	if parent == null or scene == null or parent.is_queued_for_deletion():
+	if parent == null or parent.is_queued_for_deletion():
+		push_warning("Director: cannot restore level enemy %s: its parent is gone." % record.name)
+		return
+	if scene == null:
+		push_warning("Director: cannot restore level enemy %s: %s did not load as a scene." % [record.name, record.scene_path])
 		return
 	var enemy := scene.instantiate() as Enemy
 	if enemy == null:
+		push_warning("Director: cannot restore level enemy %s: %s is not an enemy scene." % [record.name, record.scene_path])
 		return
 	for key: String in record.properties:
 		var value: Variant = record.properties[key]
@@ -356,6 +409,15 @@ func _recreate_level_enemy(record: LevelEnemy, old: Enemy) -> void:
 		health.max_health = record.max_health
 	parent.add_child(enemy)
 	parent.move_child(enemy, mini(record.index, parent.get_child_count() - 1))
+	for group in record.groups:
+		if not enemy.is_in_group(group):
+			enemy.add_to_group(group)
+	for key: StringName in record.meta:
+		enemy.set_meta(key, record.meta[key])
+	if record.owner_id != 0 and is_instance_id_valid(record.owner_id):
+		var scene_owner := instance_from_id(record.owner_id) as Node
+		if scene_owner != null and enemy != scene_owner and scene_owner.is_ancestor_of(enemy):
+			enemy.owner = scene_owner
 	enemy.set_spawn_transform(record.spawn_transform)
 	record.id = enemy.get_instance_id()
 
