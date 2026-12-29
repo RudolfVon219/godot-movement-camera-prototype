@@ -129,6 +129,10 @@ func _monitor_int(monitor: Performance.Monitor) -> int:
 
 func _run() -> void:
 	var field: Node = BATTLEFIELD.instantiate()
+	# The director draws from its own RNG; pass the bench seed before it enters the tree.
+	var bench_director := field.get_node_or_null("Director") as Director
+	if bench_director != null:
+		bench_director.spawn_seed = seed_value if seed_value != 0 else 1
 	root.add_child(field)
 	# SceneTree._initialize runs before nodes are inside the tree; wait a frame
 	# before reading global transforms (same pattern as tests/playthrough.gd).

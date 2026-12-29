@@ -77,6 +77,9 @@ var armed: bool = true
 var planned_count: int = 0
 var state: State = State.IDLE
 var enemies: Array[Enemy] = []
+## Random source for the closet order. The Director sets it in plan_gates, seeded from the run's
+## seed. A gate without a Director makes its own on first use.
+var rng: RandomNumberGenerator
 
 var _retry_left: float = 0.0
 
@@ -141,7 +144,7 @@ func load_enemies() -> bool:
 	var points := hidden_closets()
 	if points.is_empty():
 		return false
-	points.shuffle()
+	_shuffle(points)
 	var parent := _container()
 	for i in mini(wanted, points.size()):
 		var point := points[i]
@@ -232,6 +235,29 @@ func get_status_text() -> String:
 
 
 # --- Internals -----------------------------------------------------------------
+
+## Fisher-Yates shuffle on this gate's own generator (never the global RNG).
+func _shuffle(points: Array[Node3D]) -> void:
+	var source := _closet_rng()
+	for i in range(points.size() - 1, 0, -1):
+		var j := source.randi_range(0, i)
+		var swap := points[i]
+		points[i] = points[j]
+		points[j] = swap
+
+
+func _closet_rng() -> RandomNumberGenerator:
+	if rng != null:
+		return rng
+	rng = RandomNumberGenerator.new()
+	if director != null:
+		# The Director did not plan this gate (it is not under the Director's gates node).
+		# Derive a seed from the director's seed so the order still follows it.
+		rng.seed = hash([director.last_spawn_seed, String(name)])
+	else:
+		rng.randomize()
+	return rng
+
 
 func _planned() -> int:
 	return planned_count if planned_count > 0 else enemy_count

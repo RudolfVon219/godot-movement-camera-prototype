@@ -26,6 +26,8 @@ const BASELINE_TOLERANCE := 0.05
 const SPAWN_CHECK_SPAWN := "SpawnPoints/Spawn4"
 ## Enemies a gate plans to send in the gate-size check.
 const PLANNED_GATE_ENEMIES := 8
+## Director.spawn_seed for every battlefield in this test, so brute rolls and spawn picks repeat.
+const DIRECTOR_SEED := 7
 ## Spawns rolled per level in the brute-chance check.
 const BRUTE_ROLLS := 600
 ## The level the spawn checks hold the director at, for each end of the range.
@@ -54,6 +56,7 @@ func _centre_line_at(field: Node, marker_path: String) -> Vector3:
 ## A fresh battlefield with the director ready to be stepped by hand. Returns [field, director, survivor].
 func _field() -> Array:
 	var field: Node = BATTLEFIELD.instantiate()
+	(field.get_node("Director") as Director).spawn_seed = DIRECTOR_SEED
 	root.add_child(field)
 	await process_frame
 	var director := field.get_node("Director") as Director
@@ -134,7 +137,7 @@ func _gate_count(director: Director, field: Node) -> int:
 
 
 func _run() -> void:
-	seed(7) # the brute roll uses the global RNG
+	# The brute roll and spawn picks draw from the director's own RNG (spawn_seed), not the global one.
 
 	# --- The level follows performance ---
 	var parts := await _field()
