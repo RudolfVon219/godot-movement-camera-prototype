@@ -28,13 +28,31 @@ const FALL_Y := -30.0
 ## Ticks allowed for the kill-height handling after a drop.
 const RECOVER_TICKS := 2
 ## Ally counts as back near its leader within this distance (m).
-const NEAR_LEADER := 1.0
+const NEAR_LEADER := 2.0
+## A recovered ally should not land on top of its leader; it comes back about 1 m behind (m).
+const MIN_BEHIND := 0.5
 ## Repeats of the determinism run.
 const DETERMINISM_REPEATS := 3
 ## Ticks per second assumed for fixed-step waits.
 const TICKS_PER_SECOND := 60.0
 ## Survivor stands here while Spawn3 is tested.
-const SURVIVOR_SPOT := Vector3(0.0, STAND_Y, -30.0)
+const SURVIVOR_SPOT := Vector3(0.0, STAND_Y, -24.0)
+## Director spawn window (m): the approach-test survivor must stand inside it from Spawn3.
+const SPAWN_WINDOW_MIN := 14.0
+const SPAWN_WINDOW_MAX := 50.0
+## Expected number of spawn markers plus gate closets.
+const EXPECTED_MARKERS := 17
+## Path end may stop this far from the target (m).
+const PATH_END_TOLERANCE := 1.0
+## Seconds a leader is held in the air to stand in for a mid-jump leader.
+const AIRBORNE_SECONDS := 0.6
+## Upward and sideways speed given to the leader to put it mid-jump (m/s).
+const JUMP_UP_SPEED := 6.0
+const JUMP_SIDE_SPEED := 4.0
+## Later ticks watched for a second death or a corpse that keeps falling.
+const LATER_TICKS_SECONDS := 1.0
+## Ticks a corpse with corpse_time 0 gets to be removed after dropping out.
+const CORPSE_REMOVE_TICKS := 3
 
 var _failures := 0
 
@@ -71,7 +89,12 @@ func _run() -> void:
 	_check(same, "%d repeated Spawn3 approaches give identical per-tick positions" % DETERMINISM_REPEATS)
 	await _check_enemy_kill_height(false)
 	await _check_enemy_kill_height(true)
+	await _check_corpse_time_zero()
 	await _check_ally_kill_height()
+	await _check_ally_spawn_fallback()
+	await _check_ally_midjump_leader()
+	await _check_downed_ally_fall()
+	await _check_lazy_spawn_capture()
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
 	else:
@@ -89,6 +112,8 @@ func _load() -> Field:
 	for n in f.node.get_node("Enemies").get_children():
 		n.queue_free()
 	f.survivor = f.node.get_node("Survivor") as Survivor
+	for a in f.node.get_node("Allies").get_children():
+		(a as AllyFighter).set_physics_process(false)
 	await physics_frame
 	await physics_frame
 	return f
@@ -148,7 +173,7 @@ func _check_spawn_clearance() -> void:
 				names.append(str(collider.name))
 			blocked.append("%s(%s)" % [m.name, ",".join(names)])
 	print("CLEARANCE markers=%d blocked=%s" % [markers.size(), blocked])
-	_check(markers.size() >= 11, "checked %d spawn markers and closets" % markers.size())
+	_check(markers.size() == EXPECTED_MARKERS, "checked all %d spawn markers and closets (got %d)" % [EXPECTED_MARKERS, markers.size()])
 	_check(blocked.is_empty(), "no spawn marker or closet overlaps world geometry with a brute capsule (%s)" % ("none" if blocked.is_empty() else ", ".join(blocked)))
 	await _unload(f)
 
@@ -177,6 +202,16 @@ func _check_spawn3_reaches_survivor(report: bool) -> String:
 		print("SPAWN3 navmesh_offset=%.3f path_points=%d" % [flat, path.size()])
 		_check(flat <= NAVMESH_TOLERANCE, "Spawn3 lies on the navmesh (closest point %.2f m away)" % flat)
 		_check(path.size() >= 2, "a navmesh path runs from Spawn3 to the survivor (%d points)" % path.size())
+		var path_end := INF
+		if not path.is_empty():
+			var last: Vector3 = path[path.size() - 1]
+			path_end = Vector2(last.x - f.survivor.global_position.x, last.z - f.survivor.global_position.z).length()
+		print("SPAWN3 path_end_to_survivor=%.3f" % path_end)
+		_check(path_end <= PATH_END_TOLERANCE, "the path from Spawn3 ends at the survivor (%.2f m away)" % path_end)
+		var window := Vector2(spawn3.x - f.survivor.global_position.x, spawn3.z - f.survivor.global_position.z).length()
+		print("SPAWN3 survivor_distance=%.2f" % window)
+		_check(window >= SPAWN_WINDOW_MIN and window <= SPAWN_WINDOW_MAX,
+				"the survivor stands inside the director's %.0f-%.0f m spawn window from Spawn3 (%.2f m)" % [SPAWN_WINDOW_MIN, SPAWN_WINDOW_MAX, window])
 	var e := _spawn_at(f, ENEMY, spawn3)
 	e.hunt(f.survivor)
 	var start := Vector2(e.global_position.x - f.survivor.global_position.x, e.global_position.z - f.survivor.global_position.z).length()
@@ -197,7 +232,8 @@ func _check_spawn3_reaches_survivor(report: bool) -> String:
 	return digest
 
 
-## A-T9 (enemy): dropped below kill_height, the enemy dies and stops counting as alive.
+## A-T9 (enemy): dropped below kill_height, the enemy dies, stops counting as alive, and its
+## corpse is removed at once instead of falling forever. died fires once.
 func _check_enemy_kill_height(brute: bool) -> void:
 	var f := await _load()
 	await _wait_nav(f)
@@ -205,56 +241,196 @@ func _check_enemy_kill_height(brute: bool) -> void:
 	var e := _spawn_at(f, BRUTE if brute else ENEMY, Vector3(0.0, STAND_Y, -36.0))
 	await physics_frame
 	await physics_frame
+	var deaths: Array[int] = [0]
+	e.health.died.connect(func() -> void: deaths[0] += 1)
 	var before: int = f.director.alive_enemy_count()
 	_check(e.kill_height == -25.0, "%s kill_height defaults to -25.0" % label)
 	_place(e, Vector3(0.0, FALL_Y, -36.0))
-	var ticks := 0
-	for _t in RECOVER_TICKS:
+	var gone_ticks := -1
+	for i in _ticks(LATER_TICKS_SECONDS):
 		await physics_frame
-		ticks += 1
-		if e.is_dead():
+		if not is_instance_valid(e) or e.is_queued_for_deletion():
+			gone_ticks = i + 1
 			break
 	var after: int = f.director.alive_enemy_count()
-	print("KILLHEIGHT %s dead=%s state=%s alive %d -> %d ticks=%d" % [label, e.is_dead(), Enemy.State.keys()[e.state], before, after, ticks])
-	_check(e.is_dead() and e.state == Enemy.State.DEAD, "%s below kill_height dies through the normal death path" % label)
+	print("KILLHEIGHT %s removed_after_ticks=%d died_count=%d alive %d -> %d" % [label, gone_ticks, deaths[0], before, after])
+	_check(deaths[0] == 1, "%s below kill_height dies through the normal death path (died fired %d time)" % [label, deaths[0]])
 	_check(after == before - 1, "%s below kill_height drops the alive count (%d -> %d)" % [label, before, after])
-	_check(e.collision_layer == 0, "fallen %s has collision off like any corpse" % label)
+	_check(gone_ticks >= 1 and gone_ticks <= RECOVER_TICKS, "%s that fell below kill_height is removed at once, not left falling (tick %d)" % [label, gone_ticks])
+	_check(deaths[0] == 1, "%s fires died only once across later ticks" % label)
 	await _unload(f)
 
 
-## A-T9 (ally): dropped below kill_height, the ally is back near its leader within a tick,
-## keeping state and health; with the leader also fallen it returns to its spawn point.
-func _check_ally_kill_height() -> void:
+## A corpse with corpse_time 0 stays forever; if it drops below kill_height it is removed.
+func _check_corpse_time_zero() -> void:
 	var f := await _load()
 	await _wait_nav(f)
-	var allies := f.node.get_node("Allies").get_children()
-	var ally := allies[0] as AllyFighter
-	var spawn := ally.global_transform
-	f.survivor.set_physics_process(false)
+	var e := _spawn_at(f, ENEMY, Vector3(0.0, STAND_Y, -36.0))
+	e.corpse_time = 0.0
+	await physics_frame
+	await physics_frame
+	e.health.apply_damage(e.health.current)
+	await physics_frame
+	_check(is_instance_valid(e) and e.is_dead() and not e.is_queued_for_deletion(), "corpse_time 0: enemy killed on the floor stays as a corpse")
+	_place(e, Vector3(0.0, FALL_Y, -36.0))
+	var removed := false
+	for _i in CORPSE_REMOVE_TICKS:
+		await physics_frame
+		if not is_instance_valid(e) or e.is_queued_for_deletion():
+			removed = true
+			break
+	print("CORPSE0 removed=%s" % str(removed))
+	_check(removed, "corpse_time 0: corpse that drops below kill_height is removed")
+	await _unload(f)
+
+
+func _drop(body: Node3D) -> void:
+	_place(body, Vector3(body.global_position.x, FALL_Y, body.global_position.z))
+
+
+func _ally_setup() -> Array:
+	var f := await _load()
+	await _wait_nav(f)
+	var ally := f.node.get_node("Allies").get_child(0) as AllyFighter
+	ally.set_physics_process(true)
 	_place(f.survivor, SURVIVOR_SPOT)
 	for _t in _ticks(0.5):
 		await physics_frame
+	return [f, ally]
+
+
+## A-T9 (ally): dropped below kill_height, the ally comes back behind its leader within a tick,
+## keeping state and health.
+func _check_ally_kill_height() -> void:
+	var setup := await _ally_setup()
+	var f: Field = setup[0]
+	var ally: AllyFighter = setup[1]
 	_check(ally.kill_height == -25.0, "ally kill_height defaults to -25.0")
 	var state_before := ally.state
 	var health_before: float = ally.health.current
-	_place(ally, Vector3(ally.global_position.x, FALL_Y, ally.global_position.z))
+	_drop(ally)
 	var ticks := 0
 	var dist := INF
 	for _t in RECOVER_TICKS:
 		await physics_frame
 		ticks += 1
 		dist = ally.global_position.distance_to(f.survivor.global_position)
-		if dist <= NEAR_LEADER:
+		if ally.global_position.y > -1.0:
 			break
 	print("KILLHEIGHT ally dist_to_leader=%.2f y=%.2f ticks=%d vel=%v" % [dist, ally.global_position.y, ticks, ally.velocity])
-	_check(dist <= NEAR_LEADER and ally.global_position.y > -1.0, "ally below kill_height is back near its leader within %d ticks (%.2f m)" % [RECOVER_TICKS, dist])
+	_check(dist <= NEAR_LEADER and dist >= MIN_BEHIND and ally.global_position.y > -1.0,
+			"ally below kill_height is back near its leader, about 1 m behind, within %d ticks (%.2f m)" % [RECOVER_TICKS, dist])
+	_check(ally.is_on_floor() or ally.global_position.y < 1.0, "recovered ally is on solid ground")
 	_check(ally.state == state_before and is_equal_approx(ally.health.current, health_before), "fallen ally keeps its state and health")
+	await _unload(f)
 
-	# Leader also below kill height: the ally goes back to where it spawned.
+
+## Leader also below kill height, or missing: the ally goes back to where it spawned.
+func _check_ally_spawn_fallback() -> void:
+	var setup := await _ally_setup()
+	var f: Field = setup[0]
+	var ally: AllyFighter = setup[1]
+	var spawn: Vector3 = ally.get("_spawn_transform").origin
+	# Physics off so the survivor does not respawn itself before the ally checks.
+	f.survivor.set_physics_process(false)
 	f.survivor.global_position = Vector3(SURVIVOR_SPOT.x, FALL_Y, SURVIVOR_SPOT.z)
-	_place(ally, Vector3(ally.global_position.x, FALL_Y, ally.global_position.z))
+	_drop(ally)
 	await physics_frame
-	var back := ally.global_position.distance_to(spawn.origin)
+	var back := ally.global_position.distance_to(spawn)
+	print("KILLHEIGHT ally_leader_fallen dist_to_spawn=%.2f" % back)
+	_check(back <= NEAR_LEADER and ally.global_position.y > -1.0, "ally below kill_height with its leader fallen returns to its spawn point (%.2f m)" % back)
+
+	ally.leader = null
+	_drop(ally)
+	await physics_frame
+	back = ally.global_position.distance_to(spawn)
 	print("KILLHEIGHT ally_no_leader dist_to_spawn=%.2f" % back)
-	_check(back <= NEAR_LEADER, "ally below kill_height with its leader fallen returns to its spawn point (%.2f m)" % back)
+	_check(back <= NEAR_LEADER and ally.global_position.y > -1.0, "ally below kill_height with no leader returns to its spawn point (%.2f m)" % back)
+
+	# A stored spawn point below kill_height is never used: no teleport loop.
+	var bad: Transform3D = ally.get("_spawn_transform")
+	bad.origin.y = FALL_Y
+	ally.set("_spawn_transform", bad)
+	_drop(ally)
+	var stayed_below := 0
+	for _i in _ticks(LATER_TICKS_SECONDS):
+		await physics_frame
+		if ally.global_position.y < ally.kill_height and is_equal_approx(ally.global_position.y, FALL_Y):
+			stayed_below += 1
+	print("KILLHEIGHT ally_bad_spawn y=%.2f teleports_to_bad_spawn=%d" % [ally.global_position.y, stayed_below])
+	_check(stayed_below == 0, "ally never returns to a stored spawn point below kill_height")
+	await _unload(f)
+
+
+## Leader mid-jump: the ally comes back to where the leader last stood, not to the airborne spot.
+func _check_ally_midjump_leader() -> void:
+	var setup := await _ally_setup()
+	var f: Field = setup[0]
+	var ally: AllyFighter = setup[1]
+	var grounded := f.survivor.global_position
+	# Real jump, drifting sideways, so the airborne spot differs from the last grounded spot.
+	f.survivor.velocity = Vector3(JUMP_SIDE_SPEED, JUMP_UP_SPEED, 0.0)
+	var airborne := false
+	for _t in _ticks(AIRBORNE_SECONDS):
+		await physics_frame
+		if not f.survivor.is_on_floor() and f.survivor.global_position.y > grounded.y + 0.3:
+			airborne = true
+			# Hold the leader in the air, still drifting, like a long jump over a gap.
+			f.survivor.velocity.y = JUMP_UP_SPEED * 0.5
+			if Vector2(f.survivor.global_position.x - grounded.x, f.survivor.global_position.z - grounded.z).length() > MIN_BEHIND * 3.0:
+				break
+	var drift := Vector2(f.survivor.global_position.x - grounded.x, f.survivor.global_position.z - grounded.z).length()
+	print("MIDJUMP airborne=%s leader_y=%.2f drift=%.2f" % [airborne, f.survivor.global_position.y, drift])
+	_check(airborne and drift > MIN_BEHIND, "leader is mid-jump and away from where it took off (drift %.2f m)" % drift)
+	var air_xz := Vector2(f.survivor.global_position.x, f.survivor.global_position.z)
+	_drop(ally)
+	await physics_frame
+	var to_ground := Vector2(ally.global_position.x - grounded.x, ally.global_position.z - grounded.z).length()
+	print("KILLHEIGHT ally_midjump dist_to_grounded=%.2f y=%.2f leader_y=%.2f" % [to_ground, ally.global_position.y, f.survivor.global_position.y])
+	_check(ally.global_position.y < grounded.y + 1.0 and ally.global_position.y > grounded.y - 1.0,
+			"ally whose leader is mid-jump comes back at ground height (y %.2f)" % ally.global_position.y)
+	_check(to_ground <= NEAR_LEADER, "ally whose leader is mid-jump comes back near the leader's last grounded spot (%.2f m)" % to_ground)
+	var to_air := Vector2(ally.global_position.x - air_xz.x, ally.global_position.z - air_xz.y).length()
+	_check(to_air > to_ground, "ally does not come back under the leader's airborne spot (%.2f m from it)" % to_air)
+	await _unload(f)
+
+
+## A DOWNED ally that falls comes back and stays DOWNED with its health.
+func _check_downed_ally_fall() -> void:
+	var setup := await _ally_setup()
+	var f: Field = setup[0]
+	var ally: AllyFighter = setup[1]
+	ally.health.apply_damage(ally.health.current)
+	await physics_frame
+	_check(ally.state == AllyFighter.State.DOWNED, "ally is DOWNED before the fall")
+	var health_before: float = ally.health.current
+	_drop(ally)
+	await physics_frame
+	var dist := ally.global_position.distance_to(f.survivor.global_position)
+	print("KILLHEIGHT downed_ally dist_to_leader=%.2f y=%.2f state=%s" % [dist, ally.global_position.y, AllyFighter.State.keys()[ally.state]])
+	_check(dist <= NEAR_LEADER and ally.global_position.y > -1.0, "DOWNED ally below kill_height is back near its leader (%.2f m)" % dist)
+	_check(ally.state == AllyFighter.State.DOWNED and is_equal_approx(ally.health.current, health_before), "fallen DOWNED ally stays DOWNED with its health")
+	await _unload(f)
+
+
+## An ally placed after add_child stores that placement as its spawn point.
+func _check_lazy_spawn_capture() -> void:
+	var f := await _load()
+	await _wait_nav(f)
+	var template := f.node.get_node("Allies").get_child(0) as AllyFighter
+	var ally_scene: PackedScene = load("res://scenes/ally_fighter.tscn")
+	var ally := ally_scene.instantiate() as AllyFighter
+	f.node.get_node("Allies").add_child(ally)
+	var placed := Vector3(-3.0, STAND_Y, -20.0)
+	ally.global_position = placed
+	ally.leader = null
+	await physics_frame
+	await physics_frame
+	var stored: Vector3 = ally.get("_spawn_transform").origin
+	_drop(ally)
+	await physics_frame
+	var back := ally.global_position.distance_to(placed)
+	print("LAZY stored=%v placed=%v dist=%.2f template=%s" % [stored, placed, back, template.name])
+	_check(stored.distance_to(placed) < 0.5, "ally placed after add_child stores that placement as its spawn point")
+	_check(back <= NEAR_LEADER and ally.global_position.y > -1.0, "such an ally falls back to where it was placed (%.2f m)" % back)
 	await _unload(f)

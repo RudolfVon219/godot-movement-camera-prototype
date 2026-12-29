@@ -82,6 +82,13 @@ var _down_left: float = 0.0
 var _last_nav_target: Vector3 = Vector3.INF
 var _crowd: CrowdAgent
 var _spawn_transform: Transform3D
+## False until the spawn transform is captured, on the first physics tick (after any placement
+## the spawner does right after add_child).
+var _spawn_captured: bool = false
+## Leader's last position while it stood on the floor, and the way it faced there.
+var _leader_grounded: Vector3
+var _leader_grounded_back: Vector3 = Vector3.BACK
+var _leader_grounded_valid: bool = false
 var _clock: float = 0.0
 var _ready_at: Dictionary = {} # enemy instance id -> time the first shot is allowed
 var _revive_wait: float = 0.0
@@ -91,7 +98,6 @@ var _revive_wait_busy: float = 0.0
 
 func _ready() -> void:
 	add_to_group(GROUP)
-	_spawn_transform = global_transform
 	health.died.connect(_on_died)
 	_tracer.top_level = true
 	_tracer.visible = false
@@ -101,6 +107,10 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not _spawn_captured:
+		_spawn_transform = global_transform
+		_spawn_captured = true
+	_track_leader_ground()
 	_flush_missed_avoidance()
 	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
 	_clock += delta
@@ -159,15 +169,74 @@ func _move_and_slide() -> void:
 		_recover_from_fall()
 
 
-## A fallen ally goes back to its leader when the leader is above kill height, otherwise to
-## where it spawned. State and health are kept.
+## Distance behind the leader's last grounded spot where a fallen ally comes back (m).
+const RECOVER_BEHIND := 1.0
+## How far the recovery spot may move when snapped to the navmesh (m).
+const RECOVER_SNAP_TOLERANCE := 1.0
+## Ally body capsule, used for the clearance check at the recovery spot.
+const BODY_RADIUS := 0.4
+const BODY_HEIGHT := 1.85
+
+
+## Remembers where the leader last stood on the floor, so a fallen ally never comes back to a
+## leader that is mid-jump or just off an edge.
+func _track_leader_ground() -> void:
+	if leader == null or not is_instance_valid(leader):
+		return
+	if leader.is_on_floor() and leader.global_position.y >= kill_height:
+		_leader_grounded = leader.global_position
+		var visual := leader.get_node_or_null("Visual") as Node3D
+		if visual != null:
+			var back := -(visual.global_basis * Vector3.FORWARD)
+			back.y = 0.0
+			if back.length_squared() > 0.0001:
+				_leader_grounded_back = back.normalized()
+		_leader_grounded_valid = true
+
+
+## A fallen ally comes back about 1 m behind where its leader last stood on the floor, snapped
+## to the navmesh, when that spot has floor under it and room for the ally. Otherwise, or when
+## the leader is missing or has fallen too, it goes back to where it spawned. A spawn point
+## below kill_height is never used. State and health are kept.
 func _recover_from_fall() -> void:
+	var spot: Variant = null
 	if leader != null and is_instance_valid(leader) and leader.global_position.y >= kill_height:
-		global_position = leader.global_position
-	else:
-		global_transform = _spawn_transform
+		spot = _leader_recovery_spot()
+	if spot == null and _spawn_captured and _spawn_transform.origin.y >= kill_height:
+		spot = _spawn_transform.origin
+	if spot != null:
+		global_position = spot
 	velocity = Vector3.ZERO
 	reset_physics_interpolation()
+
+
+## Recovery spot near the leader, or null when there is no valid one.
+func _leader_recovery_spot() -> Variant:
+	if not _leader_grounded_valid:
+		return null
+	var want := _leader_grounded + _leader_grounded_back * RECOVER_BEHIND
+	var map := get_world_3d().navigation_map
+	if NavigationServer3D.map_get_iteration_id(map) == 0:
+		return null
+	var snapped := NavigationServer3D.map_get_closest_point(map, want)
+	if Vector2(snapped.x - want.x, snapped.z - want.z).length() > RECOVER_SNAP_TOLERANCE:
+		return null
+	if snapped.y < kill_height:
+		return null
+	var space := get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(snapped + Vector3(0.0, 0.5, 0.0), snapped + Vector3(0.0, -1.0, 0.0), Layers.WORLD)
+	if space.intersect_ray(ray).is_empty():
+		return null
+	var shape := CapsuleShape3D.new()
+	shape.radius = BODY_RADIUS
+	shape.height = BODY_HEIGHT
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.collision_mask = Layers.WORLD
+	q.transform = Transform3D(Basis(), snapped + Vector3(0.0, BODY_HEIGHT * 0.5 + 0.05, 0.0))
+	if not space.intersect_shape(q, 1).is_empty():
+		return null
+	return snapped
 
 
 ## Avoidance result, delivered in the same physics tick as the submit.

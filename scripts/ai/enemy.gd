@@ -123,6 +123,8 @@ var _visual_base_scale: Vector3 = Vector3.ONE
 var _crowd: CrowdAgent
 ## Seconds left before a target may be acquired again after giving up one inside a safe room.
 var _safe_room_lock_left: float = 0.0
+## Set when the enemy dies by falling below kill_height; such a corpse is removed at once.
+var _fell_out: bool = false
 
 
 func _ready() -> void:
@@ -191,8 +193,13 @@ func _crowd_active() -> bool:
 ## avoidance callback and missed-callback flush) checks after moving.
 func _move_and_slide() -> void:
 	move_and_slide()
-	if state != State.DEAD and global_position.y < kill_height:
-		health.apply_damage(health.current)
+	if global_position.y < kill_height:
+		if state != State.DEAD:
+			_fell_out = true
+			health.apply_damage(health.current)
+		elif corpse_time <= 0.0 and not is_queued_for_deletion():
+			# A corpse that stays forever (corpse_time 0) and drops out is removed instead.
+			queue_free()
 
 
 ## Avoidance result, delivered in the same physics tick as the submit.
@@ -689,5 +696,8 @@ func _on_died() -> void:
 	collision_mask = Layers.WORLD
 	hurtbox.set_deferred("monitorable", false)
 	_visual.rotation.x = deg_to_rad(-80.0)
-	if corpse_time > 0.0:
+	if _fell_out:
+		# Nothing holds a body that fell out of the world, so it would keep falling forever.
+		queue_free()
+	elif corpse_time > 0.0:
 		get_tree().create_timer(corpse_time, false).timeout.connect(queue_free)
