@@ -114,6 +114,17 @@ jobs:
       - name: Run Spawn3 and kill-height checks
         run: tests/run_godot_test.sh spawn_kill_test.gd
 
+      - name: Run seeded RNG checks
+        run: tests/run_godot_test.sh seeded_rng_test.gd
+
+      - name: Gameplay scripts use no global RNG
+        run: |
+          set -euo pipefail
+          if grep -rnE --include='*.gd' '(^|[^A-Za-z0-9_.])(randf|randfn|randi|randomize|seed)\(|pick_random\(|\.shuffle\(' scripts; then
+            echo "::error::gameplay code must draw from its own RandomNumberGenerator (Director.rng), not the global RNG"
+            exit 1
+          fi
+
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot
 

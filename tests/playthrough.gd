@@ -130,6 +130,10 @@ var profile_name := ""
 var prof := {}
 var stage := 5
 var bot_rng: RandomNumberGenerator
+## --seed value, passed to Director.spawn_seed before the battlefield enters the tree.
+var run_seed := 1
+## Director.spawn_seed used for --seed=0 (0 would mean a random seed every run).
+const ZERO_SEED_SUBSTITUTE := 0x5EED
 var aware_at := {} # enemy -> time the bot may react to it
 var reaction_delays := 0
 var reaction_delay_sum := 0.0
@@ -182,6 +186,7 @@ func _initialize() -> void:
 	scenario = _arg("scenario", "sprint")
 	var seed_value := int(_arg("seed", "1"))
 	seed(seed_value)
+	run_seed = seed_value
 	smart_dodge = OS.get_cmdline_user_args().has("--smartdodge")
 	replan = OS.get_cmdline_user_args().has("--replan")
 	gateroute = OS.get_cmdline_user_args().has("--gateroute")
@@ -204,8 +209,13 @@ func _initialize() -> void:
 	stage = int(_arg("profile-stage", "5"))
 	if not prof.is_empty():
 		bot_rng = RandomNumberGenerator.new()
-		bot_rng.seed = int(_arg("botseed", str(hash([seed_value, profile_name]))))
+		bot_rng.seed = int(_arg("botseed", str(SeedMix.for_name(seed_value, profile_name))))
 	field = (load("res://scenes/battlefield.tscn") as PackedScene).instantiate()
+	# The director and its gates draw from the director's own RNG, not the global one, so the
+	# run seed goes to spawn_seed. Set before add_child, so Director._ready seeds from it.
+	# spawn_seed 0 means "random each run", so --seed=0 maps to a fixed non-zero seed instead.
+	var run_director := field.get_node("Director") as Director
+	run_director.spawn_seed = run_seed if run_seed != 0 else ZERO_SEED_SUBSTITUTE
 	root.add_child(field)
 	# Repeatable runs: sync the navigation map and region on the main thread, so the baked navmesh
 	# is on the map on the same physics frame for a given seed.
