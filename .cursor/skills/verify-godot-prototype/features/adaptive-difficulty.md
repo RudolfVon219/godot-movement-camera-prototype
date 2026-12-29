@@ -10,6 +10,7 @@ Adaptive difficulty watches how well the survivor is coping and moves a level be
 - `diff-levers` changes spawn interval, gate wave size, and brute chance with the level.
 - `diff-time` scales relax length, peak length, alarm peak length, and bleed-out time; post-hit grace is not scaled.
 - `diff-breath` scales breathing rate and cap with the level, never above 4 HP/s or 80% of max health.
+- `diff-respawn` keeps the difficulty level, its minimum and maximum, and the performance record when the survivor respawns. Proof: `verify.sh drive respawn`.
 - `diff-off` holds baseline when adaptation is off (`--adaptive=off` or `Director.adaptive`).
 - `diff-hud` shows `Difficulty:` and `Time: relax x..., bleed-out x...` on the combat HUD.
 

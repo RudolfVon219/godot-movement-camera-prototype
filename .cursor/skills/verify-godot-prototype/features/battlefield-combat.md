@@ -10,7 +10,8 @@ The battlefield slice lets a player survive a greybox route by moving: dodge inc
 - `bf-ally` lets allied fighters hit, stagger, and kill an enemy, and revive a downed survivor.
 - `bf-director` runs BUILD_UP -> PEAK -> RELAX -> BUILD_UP, spawning in build-up and not while relaxing.
 - `bf-crescendo` fires once when the survivor touches the alarm, forces PEAK, and sends a hunting wave.
-- `bf-gates` loads dormant enemies out of camera view, strikes once at close range, unloads on backtrack, and stays idle during RELAX or in the safe room.
+- `bf-gates` loads dormant enemies out of camera view, strikes once per life at close range, unloads on backtrack, and stays idle during RELAX or in the safe room.
+- `bf-respawn` restarts the encounter after bleed-out, pressing `R`, or falling out of the world: stress 0, BUILD_UP, level-placed enemies restored, spawned enemies removed and gates IDLE. Adaptive difficulty carries over. Reviving the survivor keeps the current encounter.
 - `bf-playthrough` walks or sprints the route headless and prints one `RESULT` JSON line.
 
 ## How to get to it (user POV)
@@ -38,6 +39,7 @@ Preconditions:
 - **Crescendo.** The log contains `PASS  walking into the alarm sets off the crescendo trigger`, `PASS  crescendo noise forces a PEAK`, and `PASS  a one-shot crescendo trigger fires only once`.
 - **Safe room hand-off.** The log contains `PASS  entering the safe room switches the director to SAFE` and `PASS  leaving the safe room hands pacing back (RELAX)`. Healing details are in [breathing-and-safe-room](./breathing-and-safe-room.md).
 - **Gates.** The log contains passes for three ambush gates, load on approach, dormant enemies out of camera view, strike once with full windups, no reload after fire, no load during RELAX or SAFE, backtrack unload, and same-seed gate plans. The HUD pass includes `Gate1: FIRED`.
+- **Respawn reset.** Run `.cursor/skills/verify-godot-prototype/verify.sh drive respawn`. The log contains passes for bleed-out, manual `R`, manual `R` while downed, falling out of the world, restored dead level enemies, repeated resets, unchanged adaptive difficulty and revival without a reset. The log prints `ALL CHECKS PASSED`.
 - **Playthrough route.** Run `.cursor/skills/verify-godot-prototype/verify.sh drive playthrough -- --scenario=walk --seed=1 --duration=12 --gateroute`. The log contains one `RESULT` JSON line. `$VERIFY_EVIDENCE_DIR/playthrough.result.json` includes `scenario`, `seed`, `hits`, `dodges`, `end_time`, `gates_live`, and `safe_time`.
 - **Playthrough contracts.** Run `.cursor/skills/verify-godot-prototype/verify.sh drive playthrough-check`. The log contains `ALL PLAYTHROUGH CHECKS PASSED`, including no-profile inactivity, each named profile, flag echo, repeatable RESULT, and unknown profile exit.
 - **Proof.** Keep `smoke.log`, `playthrough.log`, and `playthrough.result.json`. Smoke must print `ALL CHECKS PASSED`. Playthrough must exit 0 and print `RESULT`.

@@ -45,6 +45,6 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 - [Movement and profiles](./movement-and-profiles.md) covers camera-relative walk, sprint, jump, stairs and ramps, heavy/light Tab toggle, and respawn on the main test level.
 - [Orbit camera](./orbit-camera.md) covers mouse look, pitch limits, scroll-wheel zoom, and wall collision.
-- [Battlefield combat](./battlefield-combat.md) covers dodge, enemy chase and strikes, allies, director phases, the alarm crescendo, ambush gates, and the playthrough bot.
+- [Battlefield combat](./battlefield-combat.md) covers dodge, enemy chase and strikes, allies, director phases, the alarm crescendo, ambush gates, respawn reset, and the playthrough bot.
 - [Breathing and safe room](./breathing-and-safe-room.md) covers hold-to-breathe health recovery and the safe-room heal / spawn pause.
 - [Adaptive difficulty](./adaptive-difficulty.md) covers the difficulty level, time windows, breathing scale, and `--adaptive=on|off`.

@@ -160,6 +160,7 @@ cmd_doctor() {
     tests/safe_room_door_test.gd
     tests/spawn_kill_test.gd
     tests/seeded_rng_test.gd
+    tests/respawn_revive_input_test.gd
     tests/bot_profiles.gd
     tests/route_follow.gd
   )
@@ -346,7 +347,7 @@ cmd_drive() {
   [ -f "$READY_STAMP" ] || die "not launched; run verify.sh launch first"
   local bin harness="${1:-}"
   bin="$(resolve_godot)" || die "Godot binary not found"
-  [ -n "$harness" ] || die "usage: verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|spawn|seeded-rng|playthrough-check|playthrough|ci> [args]"
+  [ -n "$harness" ] || die "usage: verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|spawn|seeded-rng|respawn|playthrough-check|playthrough|ci> [args]"
   shift || true
   ensure_dirs
 
@@ -392,6 +393,10 @@ cmd_drive() {
       run_and_capture seeded-rng tests/run_godot_test.sh seeded_rng_test.gd "$bin"
       copy_if_present "$ROOT/seeded_rng_test.log" "$EVIDENCE_DIR/seeded_rng_test.harness.log"
       ;;
+    respawn)
+      run_and_capture respawn tests/run_godot_test.sh respawn_revive_input_test.gd "$bin"
+      copy_if_present "$ROOT/respawn_revive_input_test.log" "$EVIDENCE_DIR/respawn_revive_input_test.harness.log"
+      ;;
     playthrough-check)
       run_and_capture playthrough-check tests/check_playthrough.sh "$bin"
       grep -q '^ALL PLAYTHROUGH CHECKS PASSED' "$EVIDENCE_DIR/playthrough-check.log" \
@@ -417,6 +422,7 @@ cmd_drive() {
       cmd_drive door
       cmd_drive spawn
       cmd_drive seeded-rng
+      cmd_drive respawn
       cmd_drive playthrough-check
       (
         cd "$ROOT"
@@ -535,7 +541,7 @@ cmd_cleanup() {
 
   # Harness logs written into the checkout by tests/run_godot_test.sh
   local log
-  for log in smoke_test.log profile_test.log difficulty_test.log director_test.log breathing_test.log route_test.log crowd_arena_test.log safe_room_door_test.log spawn_kill_test.log seeded_rng_test.log; do
+  for log in smoke_test.log profile_test.log difficulty_test.log director_test.log breathing_test.log route_test.log crowd_arena_test.log safe_room_door_test.log spawn_kill_test.log seeded_rng_test.log respawn_revive_input_test.log; do
     if [ -f "$ROOT/$log" ]; then
       rm -f "$ROOT/$log"
       echo "CLEANUP removed scratch log $ROOT/$log"
@@ -567,7 +573,7 @@ Usage:
   verify.sh doctor
   verify.sh launch
   verify.sh launch --rendered [main|battlefield]
-  verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|spawn|seeded-rng|playthrough-check|playthrough|ci> [playthrough args]
+  verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|spawn|seeded-rng|respawn|playthrough-check|playthrough|ci> [playthrough args]
   verify.sh evidence
   verify.sh cleanup
 EOF

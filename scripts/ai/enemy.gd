@@ -126,6 +126,14 @@ var _safe_room_lock_left: float = 0.0
 ## Set when the enemy dies by falling below kill_height; such a corpse is removed at once.
 var _fell_out: bool = false
 
+var _spawn_transform: Transform3D
+var _spawn_state: State = State.IDLE
+var _spawn_collision_layer: int = 0
+var _spawn_collision_mask: int = 0
+var _spawn_visual_transform: Transform3D
+## Changes on every reset, so a corpse timer from an earlier life cannot remove this enemy.
+var _life: int = 0
+
 
 func _ready() -> void:
 	add_to_group(GROUP)
@@ -140,6 +148,11 @@ func _ready() -> void:
 	_crowd.setup(_agent, maxf(chase_speed, lunge_speed))
 	_crowd.safe_velocity_ready.connect(_on_safe_velocity)
 	_enter(State.PATROL if _has_patrol() else State.IDLE)
+	_spawn_transform = global_transform
+	_spawn_state = state
+	_spawn_collision_layer = collision_layer
+	_spawn_collision_mask = collision_mask
+	_spawn_visual_transform = _visual.transform
 
 
 func _physics_process(delta: float) -> void:
@@ -274,6 +287,54 @@ func is_waking() -> bool:
 
 func is_dead() -> bool:
 	return state == State.DEAD
+
+
+## Puts a level-placed enemy back where it started, alive and with its starting state.
+func reset_to_spawn() -> void:
+	_life += 1
+	_fell_out = false
+	health.reset()
+	global_transform = _spawn_transform
+	velocity = Vector3.ZERO
+	target = null
+	collision_layer = _spawn_collision_layer
+	collision_mask = _spawn_collision_mask
+	# Deferred like the death change, and queued after it, so a death in this same frame cannot
+	# leave the restored enemy unhittable.
+	hurtbox.set_deferred("monitorable", true)
+	_last_known_position = Vector3.ZERO
+	_lost_timer = 0.0
+	_investigate_position = Vector3.ZERO
+	_patrol_index = 0
+	_poise_damage = 0.0
+	_poise_timer = 0.0
+	_last_nav_target = Vector3.INF
+	_spring_left = -1.0
+	_growl_left = 0.0
+	_safe_room_lock_left = 0.0
+	_crowd.clear_pending()
+	hitbox.active = false
+	_enter(_spawn_state)
+	_visual.transform = _spawn_visual_transform
+	_tell.visible = false
+	_strike_zone.visible = false
+	reset_physics_interpolation()
+
+
+## Moves a recreated level enemy to the place the original one started.
+func set_spawn_transform(value: Transform3D) -> void:
+	_spawn_transform = value
+	reset_to_spawn()
+
+
+## Removes an enemy from the current encounter at once; the node itself is freed at frame's end.
+func remove_for_reset() -> void:
+	hitbox.active = false
+	remove_from_group(GROUP)
+	remove_from_group(NoiseBus.GROUP)
+	process_mode = Node.PROCESS_MODE_DISABLED
+	visible = false
+	queue_free()
 
 
 ## True when a living enemy is closer than `radius` metres to `point`. Dormant (ambushing) enemies
@@ -705,4 +766,9 @@ func _on_died() -> void:
 		# Nothing holds a body that fell out of the world, so it would keep falling forever.
 		queue_free()
 	elif corpse_time > 0.0:
-		get_tree().create_timer(corpse_time, false).timeout.connect(queue_free)
+		get_tree().create_timer(corpse_time, false).timeout.connect(_remove_corpse.bind(_life))
+
+
+func _remove_corpse(life: int) -> void:
+	if life == _life and state == State.DEAD:
+		queue_free()

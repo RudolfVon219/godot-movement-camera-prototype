@@ -954,7 +954,14 @@ func _test_gates() -> void:
 	for node in get_nodes_in_group(Enemy.GROUP):
 		(node as Enemy).health.apply_damage(99999.0)
 	await _seconds(SHORT_PAUSE_SECONDS)
+	# Gate seed 2 leaves Gate2 off, so this run always covers respawning with that gate disarmed.
+	director.plan_gates(2)
 	survivor.respawn()
+	# Respawning replans the gates; this test drives every gate by hand and keeps director spawns off.
+	for gate: Gate in [gate1, gate2, gate3]:
+		gate.armed = true
+		gate.planned_count = 3
+	director._spawn_timer = 1.0e9
 
 	# --- No gates while relaxing or in a safe room ---
 	director._set_phase(Director.Phase.RELAX)
@@ -1046,6 +1053,8 @@ func _test_gates() -> void:
 	_check(director.request_gate_enemies(gate1) == 0, "a gate that is not live this run never sends enemies")
 
 	# --- HUD ---
+	# Respawning above reset Gate1, so give the HUD a fired gate to show again.
+	gate1.state = Gate.State.FIRED
 	var text := hud.build_status_text()
 	_check(text.contains("Gates:") and text.contains("Gate1: FIRED") and text.contains("Gate2: skipped"),
 			"the debug HUD lists the state of each gate")

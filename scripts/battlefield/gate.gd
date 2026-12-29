@@ -11,9 +11,9 @@ extends Node3D
 ##             and the Director allows it (no RELAX, no safe room).
 ##   LOADED    Enemies crouch dormant in closets that the camera cannot see. If the survivor
 ##             backtracks past unload_distance they are removed and the gate goes back to IDLE.
-##   FIRED     The survivor came within strike_distance: the enemies sprang. Done for good.
+##   FIRED     The survivor came within strike_distance: the enemies sprang. Done until respawn.
 ##   STOOD_DOWN  Skipped (survivor slipped past unloaded, or the Director said no at the last
-##             moment). Done for good.
+##             moment). Done until respawn.
 ##
 ## The gate faces down its local -Z: the approach side is +Z, so the survivor is "before" the
 ## gate while its local z is positive. Closets are Marker3D children of `closets`.
@@ -117,7 +117,7 @@ func _physics_process(delta: float) -> void:
 
 # --- Public API ----------------------------------------------------------------
 
-## True once the gate has fired or been skipped.
+## True once the gate has fired or been skipped in this run.
 func is_done() -> bool:
 	return state == State.FIRED or state == State.STOOD_DOWN
 
@@ -185,7 +185,7 @@ func hidden_closets() -> Array[Node3D]:
 	return result
 
 
-## Springs every dormant enemy at the survivor. The gate is done afterwards.
+## Springs every dormant enemy at the survivor. The gate is done until the survivor respawns.
 ## Returns how many enemies sprang.
 func strike() -> int:
 	if state != State.LOADED:
@@ -204,12 +204,23 @@ func strike() -> int:
 	return sprung
 
 
-## Removes dormant enemies and skips this gate for good.
+## Removes dormant enemies and skips this gate until the survivor respawns.
 func stand_down() -> void:
 	if is_done():
 		return
 	_free_enemies()
 	_set_state(State.STOOD_DOWN)
+
+
+## Returns this gate to IDLE for a new run after the survivor respawns. The Director replans it
+## afterwards and removes enemies that already sprang.
+func reset_for_run() -> void:
+	_free_enemies()
+	_retry_left = 0.0
+	if _uses_fallback_rng:
+		rng = null
+		_uses_fallback_rng = false
+	_set_state(State.IDLE)
 
 
 ## Removes dormant enemies and goes back to waiting (the survivor backed off).
