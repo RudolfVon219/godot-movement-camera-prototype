@@ -1,6 +1,6 @@
 # Orbit camera
 
-The orbit camera lets a player look around with the mouse, clamp pitch, zoom with the scroll wheel, and keep the camera in front of walls instead of clipping through them. The main HUD shows the current camera distance.
+The orbit camera lets a player look around with the mouse or the gamepad right stick, clamp pitch, zoom with the scroll wheel, and keep the camera in front of walls instead of clipping through them. The main HUD shows the current camera distance.
 
 ## Sub-features
 
@@ -14,6 +14,8 @@ The orbit camera lets a player look around with the mouse, clamp pitch, zoom wit
 
 - Open the project and press F5 (`scenes/main.tscn`). The mouse is captured.
 - Move the mouse to look around. Pitch stops at the configured limits.
+- Push the right stick to look around (`camera_left/right/up/down`, `gamepad_look_speed` 2.5 rad/s). It works whether or not the mouse is captured.
+- Zoom with D-pad up / down as well as the wheel.
 - Scroll the mouse wheel up to zoom in and down to zoom out.
 - Walk near the south boundary wall so the camera sits between the player and the wall; the camera moves closer instead of going through the wall.
 - Press `Escape` to release the mouse; click to capture it again.
@@ -35,6 +37,7 @@ Preconditions:
 
 ## Gotchas
 
+- Right-stick look is checked by `tests/respawn_revive_input_test.gd` (B-T8), which sends fake right-stick events.
 - Mouse look only applies while `Input.MOUSE_MODE_CAPTURED`. After Escape, look deltas do nothing until the player clicks.
 - Zoom is smoothed. Assert the desired distance after wheel events (`get_desired_distance`), and allow the spring arm time to settle before asserting actual distance.
 - The south-wall check needs `SouthWallCameraTest`. If that marker is missing, report the missing precondition in this file; do not drop the wall-collision check.

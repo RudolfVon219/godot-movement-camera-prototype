@@ -11,6 +11,7 @@ const help_lines: Array = [
 	["Toggle heavy / light movement", "toggle_profile"],
 	["Look around"],
 	["Zoom camera", "zoom_in", "zoom_out"],
+	["Revive ally (battlefield)", "interact"],
 	["Respawn", "respawn"],
 	["Release mouse (click to capture)", "ui_cancel"],
 ]
@@ -49,6 +50,47 @@ static func keys_text(actions: PackedStringArray) -> String:
 				names.append(event_name)
 		groups.append("/".join(names))
 	return ", ".join(groups)
+
+
+## Like keys_text, followed by the gamepad bindings of the same actions ("E / X"), if any.
+static func bindings_text(actions: PackedStringArray) -> String:
+	var text := keys_text(actions)
+	var pads := PackedStringArray()
+	for action: String in actions:
+		for event in InputMap.action_get_events(action):
+			if event is InputEventJoypadButton:
+				pads.append(_pad_button_name((event as InputEventJoypadButton).button_index))
+	return text if pads.is_empty() else "%s / %s" % [text, "/".join(pads)]
+
+
+## Short Xbox-layout name of a joypad button.
+static func _pad_button_name(button: JoyButton) -> String:
+	match button:
+		JOY_BUTTON_A:
+			return "A"
+		JOY_BUTTON_B:
+			return "B"
+		JOY_BUTTON_X:
+			return "X"
+		JOY_BUTTON_Y:
+			return "Y"
+		JOY_BUTTON_BACK:
+			return "Back"
+		JOY_BUTTON_START:
+			return "Start"
+		JOY_BUTTON_LEFT_SHOULDER:
+			return "LB"
+		JOY_BUTTON_RIGHT_SHOULDER:
+			return "RB"
+		JOY_BUTTON_DPAD_UP:
+			return "D-pad Up"
+		JOY_BUTTON_DPAD_DOWN:
+			return "D-pad Down"
+		JOY_BUTTON_DPAD_LEFT:
+			return "D-pad Left"
+		JOY_BUTTON_DPAD_RIGHT:
+			return "D-pad Right"
+	return "Button %d" % button
 
 
 static func _event_name(event: InputEvent) -> String:
