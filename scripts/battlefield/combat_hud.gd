@@ -5,6 +5,8 @@ extends CanvasLayer
 
 @export var survivor: Survivor
 @export var director: Director
+## Optional: shows the ally-revive prompt and progress.
+@export var ally_revive: AllyRevive
 
 @onready var _health_bar: ProgressBar = %HealthBar
 @onready var _stress_bar: ProgressBar = %StressBar
@@ -43,6 +45,11 @@ func build_status_text() -> String:
 				"" if director.adaptive else " [fixed]", director.performance.skill if director.performance != null else 0.0])
 		lines.append("Time: relax x%.2f, bleed-out x%.2f" % [director.relax_time_scale(), survivor.bleed_out_scale if survivor != null else 1.0])
 		lines.append("Enemies alive: %d" % director.alive_enemy_count())
+	if ally_revive != null:
+		if ally_revive.is_reviving():
+			lines.append("Reviving ally: %d%%" % roundi(ally_revive.get_progress() * 100.0))
+		elif ally_revive.prompt_available():
+			lines.append("Downed ally nearby: press and hold %s to revive" % Hud.keys_text(PackedStringArray(["interact"])))
 	var gate_lines := _gate_lines()
 	if not gate_lines.is_empty():
 		lines.append("Gates:")

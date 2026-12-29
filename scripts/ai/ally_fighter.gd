@@ -9,6 +9,10 @@ extends CharacterBody3D
 
 signal fired(target: Enemy, hit: bool)
 signal state_changed(new_state: State, old_state: State)
+## Progress (0..1) of a revive by the survivor (AllyRevive); 0 when it is cancelled, 1 when it completes.
+signal revive_progress_changed(progress: float)
+## Emitted when the survivor finishes reviving this ally.
+signal revived_by_survivor
 
 enum State { FOLLOW, REVIVE, DOWNED }
 
@@ -125,9 +129,7 @@ func _physics_process(delta: float) -> void:
 			_brake(delta)
 			_down_left -= delta
 			if _down_left <= 0.0:
-				health.revive(recover_health_fraction)
-				_visual.rotation.x = 0.0
-				_set_state(State.FOLLOW)
+				_recover()
 		State.FOLLOW:
 			_update_follow(delta)
 			_update_weapon()
@@ -265,6 +267,27 @@ func shoot_at(enemy: Enemy) -> bool:
 		landed = hurtbox_hit.take_hit(HitData.create(damage, self, aim - muzzle, knockback))
 	fired.emit(enemy, landed)
 	return landed
+
+
+## True while this ally is down and can be revived by the survivor.
+func can_be_revived() -> bool:
+	return state == State.DOWNED
+
+
+## Gets a downed ally back up now, as its own recovery does: recover_health_fraction of its
+## health, upright, and following again. Does nothing unless the ally is downed.
+func revive_now() -> void:
+	if state != State.DOWNED:
+		return
+	_recover()
+	revived_by_survivor.emit()
+
+
+## Gets a downed ally back up: recover_health_fraction of its health, upright, following again.
+func _recover() -> void:
+	health.revive(recover_health_fraction)
+	_visual.rotation.x = 0.0
+	_set_state(State.FOLLOW)
 
 
 func get_state_name() -> String:
