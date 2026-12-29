@@ -38,6 +38,7 @@ window/size/viewport_height=720
 3d_physics/layer_6="enemy_hurtbox"
 3d_physics/layer_7="ally_hurtbox"
 3d_physics/layer_8="trigger"
+3d_physics/layer_9="safe_barrier"
 
 [physics]
 

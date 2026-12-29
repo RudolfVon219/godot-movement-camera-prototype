@@ -274,6 +274,8 @@ func get_windup_progress() -> float:
 # --- States --------------------------------------------------------------------
 
 func _process_idle(delta: float) -> void:
+	if _leave_safe_room_if_inside():
+		return
 	_brake(delta)
 	if _look_for_target():
 		return
@@ -282,6 +284,8 @@ func _process_idle(delta: float) -> void:
 
 
 func _process_patrol(delta: float) -> void:
+	if _leave_safe_room_if_inside():
+		return
 	if _look_for_target():
 		return
 	var points := _patrol_points()
@@ -300,7 +304,9 @@ func _process_patrol(delta: float) -> void:
 
 
 func _process_investigate(delta: float) -> void:
-	if _look_for_target():
+	if _self_in_safe_room():
+		_investigate_position = _safe_room_hold_position()
+	elif _look_for_target():
 		return
 	if _flat_distance(_investigate_position) < 1.5:
 		_brake(delta)
@@ -336,6 +342,12 @@ func chase_speed_against(chased: Node3D) -> float:
 
 
 func _process_chase(delta: float) -> void:
+	if _target_in_safe_room() or _self_in_safe_room():
+		# Survivors inside a safe room are out of reach: wait outside the door instead.
+		target = null
+		_investigate_position = _safe_room_hold_position()
+		_enter(State.INVESTIGATE)
+		return
 	if not _is_valid_target(target):
 		target = null
 		if not _look_for_target():
@@ -441,7 +453,7 @@ func _look_for_target() -> bool:
 	var best: Node3D
 	var best_distance := INF
 	for candidate: Node3D in get_tree().get_nodes_in_group(Survivor.GROUP):
-		if not _is_valid_target(candidate) or not _can_see(candidate):
+		if not _is_valid_target(candidate) or not _can_see(candidate) or _survivor_in_safe_room(candidate):
 			continue
 		var d := global_position.distance_to(candidate.global_position)
 		if d < best_distance:
@@ -454,6 +466,45 @@ func _look_for_target() -> bool:
 	_lost_timer = 0.0
 	_enter(State.CHASE)
 	return true
+
+
+## An idle or patrolling enemy inside a safe room walks out to the door's hold point.
+func _leave_safe_room_if_inside() -> bool:
+	if not _self_in_safe_room():
+		return false
+	_investigate_position = _safe_room_hold_position()
+	_enter(State.INVESTIGATE)
+	return true
+
+
+## True when the current target is a survivor standing inside a safe room.
+func _target_in_safe_room() -> bool:
+	return _survivor_in_safe_room(target)
+
+
+func _survivor_in_safe_room(node: Node3D) -> bool:
+	var survivor := node as Survivor
+	if survivor == null:
+		return false
+	for room: Node in get_tree().get_nodes_in_group(SafeRoom.GROUP):
+		if (room as SafeRoom).contains(survivor):
+			return true
+	return false
+
+
+## True when this enemy itself stands inside a safe room.
+func _self_in_safe_room() -> bool:
+	for room: Node in get_tree().get_nodes_in_group(SafeRoom.GROUP):
+		if (room as SafeRoom).contains_point(global_position):
+			return true
+	return false
+
+
+## Where to wait outside the safe-room door: the door's hold point, or the last known spot if none.
+func _safe_room_hold_position() -> Vector3:
+	for door: Node in get_tree().get_nodes_in_group(&"safe_room_doors"):
+		return (door as SafeRoomDoor).hold_position()
+	return _last_known_position
 
 
 func _is_valid_target(node: Node3D) -> bool:

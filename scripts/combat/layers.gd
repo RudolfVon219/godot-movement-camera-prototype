@@ -10,3 +10,5 @@ const PLAYER_HURTBOX: int = 1 << 4
 const ENEMY_HURTBOX: int = 1 << 5
 const ALLY_HURTBOX: int = 1 << 6
 const TRIGGER: int = 1 << 7
+## Enemy-only barrier (the safe-room door). Only enemies include it in their collision mask.
+const SAFE_BARRIER: int = 1 << 8

@@ -61,7 +61,7 @@ godot --headless --path . --import
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-CI runs that smoke test through `tests/run_godot_test.sh`, plus `profile_test.gd`, `difficulty_test.gd`, `director_test.gd`, `breathing_test.gd`, `route_test.gd`, `crowd_arena_test.gd` and `tests/check_playthrough.sh`.
+CI runs that smoke test through `tests/run_godot_test.sh`, plus `profile_test.gd`, `difficulty_test.gd`, `director_test.gd`, `breathing_test.gd`, `route_test.gd`, `crowd_arena_test.gd`, `safe_room_door_test.gd` and `tests/check_playthrough.sh`.
 
 The test runs about 45 seconds of simulated gameplay in real time and prints `PASS` or `FAIL` per check. The exit code is `0` when everything passes. It checks that:
 
@@ -193,7 +193,7 @@ docs/screenshot.png      Screenshot used in this README
 - Step-up is a simple approach: the body lifts over a low ledge and the floor snap settles it, so you may see a small bob on stairs.
 - There are no animations or sound. The player is a capsule with a red box that shows which way it faces.
 - Most actions are keyboard and mouse only. Catching breath (`breathe`) is also bound to gamepad Y / triangle; the other actions have no gamepad bindings.
-- Battlefield: there is no finale set piece, no safe-room door, and enemies can follow the survivor into the safe room. Allies cannot be revived by the survivor; they get up on their own. Placeholder visuals and no animation or sound.
+- Battlefield: there is no finale set piece. Allies cannot be revived by the survivor; they get up on their own. Placeholder visuals and no animation or sound.
 
 ## License
 

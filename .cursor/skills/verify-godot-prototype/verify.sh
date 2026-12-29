@@ -157,6 +157,7 @@ cmd_doctor() {
     tests/breathing_test.gd
     tests/route_test.gd
     tests/crowd_arena_test.gd
+    tests/safe_room_door_test.gd
     tests/bot_profiles.gd
     tests/route_follow.gd
   )
@@ -343,7 +344,7 @@ cmd_drive() {
   [ -f "$READY_STAMP" ] || die "not launched; run verify.sh launch first"
   local bin harness="${1:-}"
   bin="$(resolve_godot)" || die "Godot binary not found"
-  [ -n "$harness" ] || die "usage: verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|playthrough-check|playthrough|ci> [args]"
+  [ -n "$harness" ] || die "usage: verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|playthrough-check|playthrough|ci> [args]"
   shift || true
   ensure_dirs
 
@@ -377,6 +378,10 @@ cmd_drive() {
       run_and_capture crowd tests/run_godot_test.sh crowd_arena_test.gd "$bin"
       copy_if_present "$ROOT/crowd_arena_test.log" "$EVIDENCE_DIR/crowd_arena_test.harness.log"
       ;;
+    door)
+      run_and_capture door tests/run_godot_test.sh safe_room_door_test.gd "$bin"
+      copy_if_present "$ROOT/safe_room_door_test.log" "$EVIDENCE_DIR/safe_room_door_test.harness.log"
+      ;;
     playthrough-check)
       run_and_capture playthrough-check tests/check_playthrough.sh "$bin"
       grep -q '^ALL PLAYTHROUGH CHECKS PASSED' "$EVIDENCE_DIR/playthrough-check.log" \
@@ -399,6 +404,7 @@ cmd_drive() {
       cmd_drive breathing
       cmd_drive route
       cmd_drive crowd
+      cmd_drive door
       cmd_drive playthrough-check
       (
         cd "$ROOT"
@@ -510,7 +516,7 @@ cmd_cleanup() {
 
   # Harness logs written into the checkout by tests/run_godot_test.sh
   local log
-  for log in smoke_test.log profile_test.log difficulty_test.log director_test.log breathing_test.log route_test.log crowd_arena_test.log; do
+  for log in smoke_test.log profile_test.log difficulty_test.log director_test.log breathing_test.log route_test.log crowd_arena_test.log safe_room_door_test.log; do
     if [ -f "$ROOT/$log" ]; then
       rm -f "$ROOT/$log"
       echo "CLEANUP removed scratch log $ROOT/$log"
@@ -542,7 +548,7 @@ Usage:
   verify.sh doctor
   verify.sh launch
   verify.sh launch --rendered [main|battlefield]
-  verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|playthrough-check|playthrough|ci> [playthrough args]
+  verify.sh drive <smoke|profile|difficulty|director|breathing|route|crowd|door|playthrough-check|playthrough|ci> [playthrough args]
   verify.sh evidence
   verify.sh cleanup
 EOF
