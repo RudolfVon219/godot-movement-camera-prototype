@@ -41,6 +41,8 @@ const MODEL_FORWARD: Vector3 = Vector3.FORWARD
 @export_range(0.0, 100.0, 0.1) var gravity: float = 20.0
 ## Lets this body steer around nearby enemies and allies (RVO). Turn off to compare against no avoidance.
 @export var crowd_avoidance: bool = true
+## Falling below this height kills the enemy through its normal death path.
+@export_range(-1000.0, 0.0, 1.0) var kill_height: float = -25.0
 
 @export_group("Perception")
 ## How far it can see a target (m).
@@ -161,7 +163,7 @@ func _physics_process(delta: float) -> void:
 	if _crowd_active():
 		_crowd.submit(Vector3(velocity.x, 0.0, velocity.z))
 	else:
-		move_and_slide()
+		_move_and_slide()
 
 
 ## If last tick submitted to avoidance but velocity_computed never arrived, finish that tick now
@@ -171,7 +173,7 @@ func _flush_missed_avoidance() -> void:
 		var desired := _crowd.take_pending()
 		velocity.x = desired.x
 		velocity.z = desired.z
-		move_and_slide()
+		_move_and_slide()
 
 
 ## Avoidance runs for living, awake enemies once the navigation map exists. AMBUSH and DEAD
@@ -185,11 +187,19 @@ func _crowd_active() -> bool:
 	return _navigation_ready() and _crowd.is_active()
 
 
+## The single move of a tick, followed by the kill-height check, so every path (direct,
+## avoidance callback and missed-callback flush) checks after moving.
+func _move_and_slide() -> void:
+	move_and_slide()
+	if state != State.DEAD and global_position.y < kill_height:
+		health.apply_damage(health.current)
+
+
 ## Avoidance result, delivered in the same physics tick as the submit.
 func _on_safe_velocity(safe_velocity: Vector3) -> void:
 	velocity.x = safe_velocity.x
 	velocity.z = safe_velocity.z
-	move_and_slide()
+	_move_and_slide()
 
 
 # --- Public API ----------------------------------------------------------------

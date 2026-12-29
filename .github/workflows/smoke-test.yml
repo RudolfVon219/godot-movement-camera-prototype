@@ -111,6 +111,9 @@ jobs:
       - name: Run safe-room door checks
         run: tests/run_godot_test.sh safe_room_door_test.gd
 
+      - name: Run Spawn3 and kill-height checks
+        run: tests/run_godot_test.sh spawn_kill_test.gd
+
       - name: Run short playthrough checks (no profile unchanged, each profile runs, runs repeat exactly)
         run: tests/check_playthrough.sh godot
 
