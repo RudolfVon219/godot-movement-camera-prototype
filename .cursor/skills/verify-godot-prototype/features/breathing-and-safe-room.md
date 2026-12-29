@@ -46,4 +46,4 @@ Preconditions:
 - Adaptive difficulty changes breath rate and cap. Baseline numbers apply at level 0 and with adaptation off. See [adaptive-difficulty](./adaptive-difficulty.md).
 - `tests/breathing_test.gd` disables enemies, allies, gates, and the director (`director.active = false`) so the breathe action can be observed in isolation. That is harness setup. The action under test is still `breathe`.
 - Smoke heals in the safe room by placing the survivor inside after lowering health. If `SafeRoom` is missing from the scene, report that missing precondition; do not skip the heal check.
-- Enemies can still walk into the safe room. A heal check is about health rising and director phase SAFE, not about an empty room.
+- Enemies cannot walk into the safe room through its door barrier, and strikes cannot reach through it. A heal check is still about health rising and director phase SAFE; door behaviour is checked by `verify.sh drive door`.

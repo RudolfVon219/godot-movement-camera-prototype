@@ -56,6 +56,15 @@ func _run() -> void:
 	for h in hashes:
 		same = same and h == hashes[0]
 	_check(same, "%d repeated safe-room chases give identical per-tick positions" % DETERMINISM_REPEATS)
+	await _check_doorway_attacks()
+	await _check_windup_cancel()
+	await _check_ally_inside()
+	await _check_noise_inside()
+	await _check_edge_jitter()
+	await _check_rotated()
+	await _check_nearest_door()
+	await _check_exception_cleanup()
+	await _check_ally_follow_passage()
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
 	else:
@@ -170,7 +179,7 @@ func _scenario(report: bool = true) -> Dictionary:
 	if report:
 		_check(entered == 0 and inside == 0, "no chasing enemy enters the safe room (%d inside, %d enemy-ticks inside)" % [inside, entered])
 		_check(dropped == chasers.size(), "chasers drop the survivor as target while the survivor is inside (%d/%d)" % [dropped, chasers.size()])
-		_check(nearest > -0.5, "chasers stay outside the doorway (nearest %.2f m from the door plane)" % nearest)
+		_check(nearest > 1.0, "chasers stay at least 1 m outside the doorway (nearest %.2f m from the door plane)" % nearest)
 
 	# An enemy already inside walks back out through the barrier.
 	var trapped := ENEMY.instantiate() as Enemy
@@ -242,3 +251,361 @@ func _walk_through(body: CharacterBody3D, f: Field, inward: bool) -> bool:
 			break
 	body.velocity = Vector3.ZERO
 	return reached
+
+
+## Seconds a doorway attack test runs.
+const ATTACK_SECONDS := 6.0
+## How far inside the doorway the survivor is parked for doorway attacks (m).
+const PARKED_INSIDE := 1.0
+## How far outside the doorway an attacker starts (m).
+const ATTACKER_OUTSIDE := 1.2
+## Seconds for the in-flight windup cancel check.
+const WINDUP_CHECK_SECONDS := 3.0
+## Edge jitter: cycles and time per side (s).
+const JITTER_CYCLES := 6
+const JITTER_HALF_PERIOD := 0.15
+## Seconds to watch after jitter ends.
+const JITTER_SETTLE_SECONDS := 2.0
+## Rotation applied to the battlefield for the rotated-room check (degrees).
+const ROTATION_DEGREES := 90.0
+
+
+func _health_of(body: Node) -> Health:
+	return body.get_node("Health") as Health
+
+
+func _fresh_field() -> Field:
+	var f := await _load()
+	for a in f.node.get_node("Allies").get_children():
+		(a as AllyFighter).set_physics_process(false)
+		_place(a as Node3D, Vector3(6.0, STAND_Y, f.door_z + 30.0))
+	return f
+
+
+## A normal enemy and a brute stand at the doorway and try to hit a survivor parked just inside.
+func _check_doorway_attacks() -> void:
+	for brute: bool in [false, true]:
+		var label := "brute" if brute else "normal enemy"
+		var f := await _fresh_field()
+		f.survivor.set_physics_process(false)
+		_place(f.survivor, Vector3(0.0, STAND_Y, f.door_z - PARKED_INSIDE))
+		for _i in 4:
+			await physics_frame
+		var e: Enemy = (BRUTE if brute else ENEMY).instantiate()
+		f.node.get_node("Enemies").add_child(e)
+		_place(e, Vector3(0.0, STAND_Y, f.door_z + ATTACKER_OUTSIDE))
+		await physics_frame
+		e.hunt(f.survivor, 1000.0)
+		var before := f.survivor.health.current
+		var struck := false
+		var windups := 0
+		var last_state := e.state
+		for _t in _ticks(ATTACK_SECONDS):
+			await physics_frame
+			await process_frame
+			if e.state != last_state and e.state == Enemy.State.WINDUP:
+				windups += 1
+			if e.state == Enemy.State.STRIKE:
+				struck = true
+			last_state = e.state
+		var lost := before - f.survivor.health.current
+		print("DOORWAY %s damage=%.1f windups=%d struck=%s enemy_z=%.2f" % [label, lost, windups, struck, e.global_position.z])
+		_check(lost <= 0.0, "%s at the doorway deals no damage to a survivor parked just inside (%.1f)" % [label, lost])
+		_check(not struck, "%s at the doorway never reaches STRIKE against a survivor inside" % label)
+
+		# Direct hitbox check: force the strike volume on while it overlaps the survivor.
+		var hitbox := e.get_node("Visual/Hitbox") as Hitbox
+		_place(e, Vector3(0.0, STAND_Y, f.door_z + 0.6))
+		e.rotation.y = 0.0
+		hitbox.active = true
+		for _i in 4:
+			await physics_frame
+		hitbox.active = false
+		var forced := before - lost - f.survivor.health.current
+		print("DOORWAY %s forced_hitbox_damage=%.1f" % [label, forced])
+		_check(forced <= 0.0, "%s hitbox cannot hit through the barrier (%.1f)" % [label, forced])
+		f.node.queue_free()
+		await physics_frame
+		await physics_frame
+
+
+## An enemy mid-windup cancels when its target steps into the safe room.
+func _check_windup_cancel() -> void:
+	var f := await _fresh_field()
+	f.survivor.set_physics_process(false)
+	_place(f.survivor, Vector3(0.0, STAND_Y, f.door_z + 2.0))
+	var e := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(e)
+	_place(e, Vector3(0.0, STAND_Y, f.door_z + 3.5))
+	await physics_frame
+	e.hunt(f.survivor, 1000.0)
+	var started := false
+	for _t in _ticks(WINDUP_CHECK_SECONDS):
+		await physics_frame
+		if e.state == Enemy.State.WINDUP:
+			started = true
+			break
+	_check(started, "enemy starts a windup on the survivor outside the safe room")
+	_place(f.survivor, Vector3(0.0, STAND_Y, f.door_z - PARKED_INSIDE))
+	var before := f.survivor.health.current
+	var struck := false
+	await physics_frame
+	await physics_frame
+	var cancelled := e.state != Enemy.State.WINDUP and e.state != Enemy.State.STRIKE
+	for _t in _ticks(WINDUP_CHECK_SECONDS):
+		await physics_frame
+		if e.state == Enemy.State.STRIKE:
+			struck = true
+	var lost := before - f.survivor.health.current
+	print("WINDUP_CANCEL started=%s cancelled=%s struck=%s damage=%.1f state=%s" % [started, cancelled, struck, lost, e.state])
+	_check(cancelled, "windup is cancelled once the target steps into the safe room")
+	_check(not struck and lost <= 0.0, "cancelled windup never strikes (damage %.1f)" % lost)
+	f.node.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+## An ally inside the safe room does not draw enemies in or get chased.
+func _check_ally_inside() -> void:
+	var f := await _fresh_field()
+	f.survivor.set_physics_process(false)
+	_place(f.survivor, Vector3(0.0, STAND_Y, f.door_z + 40.0))
+	var ally := f.node.get_node("Allies/Ally1") as AllyFighter
+	_place(ally, Vector3(0.0, STAND_Y, f.room.global_position.z))
+	var e := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(e)
+	_place(e, Vector3(0.0, STAND_Y, f.door_z + CHASER_START_OFFSET))
+	await physics_frame
+	e.hunt(ally, 1000.0)
+	var entered := false
+	for _t in _ticks(CHASE_SECONDS):
+		await physics_frame
+		await process_frame
+		if f.room.contains_point(e.global_position):
+			entered = true
+	print("ALLY_INSIDE entered=%s target=%s enemy_z=%.2f" % [entered, e.target, e.global_position.z])
+	_check(not entered, "enemy hunting an ally inside the safe room does not enter")
+	_check(e.target != ally, "enemy does not keep an ally inside the safe room as its target")
+	_check(e.global_position.z > f.door_z, "enemy hunting an ally inside stays outside the doorway")
+	f.node.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+## A noise inside the safe room sends enemies to the hold point, not into the room.
+func _check_noise_inside() -> void:
+	var f := await _fresh_field()
+	f.survivor.set_physics_process(false)
+	_place(f.survivor, Vector3(0.0, STAND_Y, f.door_z + 40.0))
+	var e := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(e)
+	_place(e, Vector3(0.0, STAND_Y, f.door_z + 8.0))
+	await physics_frame
+	await physics_frame
+	e.investigate(Vector3(0.0, STAND_Y, f.room.global_position.z))
+	var hold := f.door.hold_position()
+	var remapped := e._investigate_position.distance_to(hold) < 0.01
+	var entered := false
+	for _t in _ticks(CHASE_SECONDS):
+		await physics_frame
+		await process_frame
+		if f.room.contains_point(e.global_position):
+			entered = true
+	print("NOISE remapped=%s entered=%s enemy=%s hold=%s" % [remapped, entered, e.global_position, hold])
+	_check(remapped, "noise inside the safe room is remapped to the door hold point")
+	_check(not entered and e.global_position.z > f.door_z, "enemy investigating a noise inside stays outside")
+	f.node.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+## Survivor jitters across the safe-room edge; the enemy must not wind up during the cooldown.
+func _check_edge_jitter() -> void:
+	var f := await _fresh_field()
+	f.survivor.set_physics_process(false)
+	var edge_z := f.room.global_position.z + 7.25
+	var e := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(e)
+	_place(e, Vector3(0.0, STAND_Y, edge_z + 2.0))
+	var windups := 0
+	var last := e.state
+	for c in JITTER_CYCLES * 2:
+		_place(f.survivor, Vector3(0.0, STAND_Y, edge_z - 0.3 if c % 2 == 0 else edge_z + 0.3))
+		if c == 0:
+			await physics_frame
+			e.hunt(f.survivor, 1000.0)
+		for _t in _ticks(JITTER_HALF_PERIOD):
+			await physics_frame
+			if e.state != last and e.state == Enemy.State.WINDUP:
+				windups += 1
+			last = e.state
+	var jitter_windups := windups
+	_place(f.survivor, Vector3(0.0, STAND_Y, edge_z + 0.3))
+	for _t in _ticks(JITTER_SETTLE_SECONDS):
+		await physics_frame
+		if e.state != last and e.state == Enemy.State.WINDUP:
+			windups += 1
+		last = e.state
+	print("JITTER windups=%d edge_z=%.2f final_state=%s" % [windups, edge_z, e.state])
+	_check(jitter_windups == 0, "enemy does not wind up while the survivor jitters across the safe-room edge (%d windups)" % jitter_windups)
+	_check(windups > jitter_windups, "enemy attacks again once the survivor stays outside (%d windups after settling)" % (windups - jitter_windups))
+	f.node.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+## Rotating the whole battlefield must not change the door behaviour.
+func _check_rotated() -> void:
+	var f := await _fresh_field()
+	(f.node as Node3D).rotation.y = deg_to_rad(ROTATION_DEGREES)
+	await physics_frame
+	await physics_frame
+	var door_pos := f.door.global_position
+	var room_pos := f.room.global_position
+	var outward := (door_pos - room_pos)
+	outward.y = 0.0
+	outward = outward.normalized()
+	f.survivor.set_physics_process(false)
+	_place(f.survivor, room_pos + Vector3(0.0, STAND_Y - room_pos.y, 0.0))
+	var e := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(e)
+	_place(e, door_pos + outward * CHASER_START_OFFSET + Vector3(0.0, STAND_Y, 0.0))
+	await physics_frame
+	for _i in 4:
+		await physics_frame
+	e.hunt(f.survivor, 1000.0)
+	var entered := false
+	for _t in _ticks(CHASE_SECONDS):
+		await physics_frame
+		await process_frame
+		if f.room.contains_point(e.global_position):
+			entered = true
+	var outside := (e.global_position - door_pos).dot(outward)
+	print("ROTATED entered=%s outside=%.2f target=%s closed=%s" % [entered, outside, e.target, f.door.is_closed()])
+	_check(f.door.is_closed(), "rotated: door closes with the survivor inside")
+	_check(not entered and outside > 0.0, "rotated: chaser stays outside the doorway (%.2f m)" % outside)
+	_check(e.target == null, "rotated: chaser drops the survivor inside")
+
+	var trapped := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(trapped)
+	_place(trapped, room_pos + Vector3(0.0, STAND_Y, 0.0) + outward.cross(Vector3.UP) * 3.0)
+	var out := false
+	for _t in _ticks(EXIT_SECONDS):
+		await physics_frame
+		await process_frame
+		if (trapped.global_position - door_pos).dot(outward) > OUTSIDE_MARGIN:
+			out = true
+			break
+	_check(out, "rotated: enemy inside walks back out")
+	f.node.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+## With two rooms, an enemy inside the second room heads for that room's door.
+func _check_nearest_door() -> void:
+	var f := await _fresh_field()
+	var room2 := SafeRoom.new()
+	room2.name = "SafeRoom2"
+	var shape := CollisionShape3D.new()
+	shape.name = "Shape"
+	var box := BoxShape3D.new()
+	box.size = Vector3(16.0, 3.0, 14.5)
+	shape.shape = box
+	room2.add_child(shape)
+	f.node.add_child(room2)
+	room2.global_position = Vector3(0.0, 1.5, 40.0)
+	var door2 := SafeRoomDoor.new()
+	door2.name = "SafeRoomDoor2"
+	var barrier := StaticBody3D.new()
+	barrier.name = "Barrier"
+	door2.add_child(barrier)
+	var hold := Marker3D.new()
+	hold.name = "HoldPoint"
+	door2.add_child(hold)
+	f.node.add_child(door2)
+	door2.global_position = Vector3(0.0, 0.0, 47.75)
+	hold.position = Vector3(0.0, 0.1, 2.5)
+	door2.safe_room = room2
+	await physics_frame
+	await physics_frame
+	var e := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(e)
+	_place(e, Vector3(0.0, STAND_Y, 40.0))
+	await physics_frame
+	var chosen: Vector3 = e._safe_room_hold_position(e._room_containing(e.global_position))
+	var want := hold.global_position
+	print("NEAREST_DOOR chosen=%s want=%s first_door=%s" % [chosen, want, f.door.hold_position()])
+	_check(chosen.distance_to(want) < 0.01, "enemy inside the second room uses the second room's door hold point")
+	f.node.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+## Freeing or killing an enemy that is passing out removes its barrier exception.
+func _check_exception_cleanup() -> void:
+	var f := await _fresh_field()
+	var e := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(e)
+	_place(e, Vector3(2.0, STAND_Y, f.room.global_position.z))
+	for _t in _ticks(0.5):
+		await physics_frame
+	var had := f.door.lets_through(e)
+	_check(had, "enemy inside the room is allowed through the barrier")
+	e.queue_free()
+	await physics_frame
+	await physics_frame
+	for _t in _ticks(0.5):
+		await physics_frame
+	var barrier := f.door.get_node("Barrier") as StaticBody3D
+	var left := barrier.get_collision_exceptions().size()
+	print("EXCEPTION after_free=%d" % left)
+	_check(left == 0, "freed enemy leaves no barrier collision exception (%d left)" % left)
+
+	var k := ENEMY.instantiate() as Enemy
+	f.node.get_node("Enemies").add_child(k)
+	_place(k, Vector3(-2.0, STAND_Y, f.room.global_position.z))
+	for _t in _ticks(0.5):
+		await physics_frame
+	_check(f.door.lets_through(k), "second enemy inside the room is allowed through the barrier")
+	_health_of(k).apply_damage(10000.0)
+	for _t in _ticks(0.5):
+		await physics_frame
+	var left_dead := barrier.get_collision_exceptions().size()
+	print("EXCEPTION after_death=%d" % left_dead)
+	_check(left_dead == 0, "dead enemy leaves no barrier collision exception (%d left)" % left_dead)
+	f.node.queue_free()
+	await physics_frame
+	await physics_frame
+
+
+## Allies follow the survivor through the doorway using their own follow AI.
+func _check_ally_follow_passage() -> void:
+	var f := await _load()
+	f.survivor.set_physics_process(false)
+	_place(f.survivor, Vector3(0.0, STAND_Y, f.door_z + 8.0))
+	for a in f.node.get_node("Allies").get_children():
+		(a as AllyFighter).set_physics_process(true)
+		(a as AllyFighter).leader = f.survivor
+	_place(f.survivor, f.room.global_position * Vector3(1.0, 0.0, 1.0) + Vector3(0.0, STAND_Y, 0.0))
+	var inside_count := 0
+	for _t in _ticks(CROSS_SECONDS * 2.0):
+		await physics_frame
+		await process_frame
+	for a in f.node.get_node("Allies").get_children():
+		if f.room.contains_point((a as Node3D).global_position):
+			inside_count += 1
+	_check(inside_count == 2, "both allies follow the survivor into the safe room (%d/2)" % inside_count)
+	_place(f.survivor, Vector3(0.0, STAND_Y, f.door_z + 10.0))
+	for _t in _ticks(CROSS_SECONDS * 2.0):
+		await physics_frame
+		await process_frame
+	var outside_count := 0
+	for a in f.node.get_node("Allies").get_children():
+		if (a as Node3D).global_position.z > f.door_z + OUTSIDE_MARGIN:
+			outside_count += 1
+	print("ALLY_FOLLOW inside=%d outside=%d" % [inside_count, outside_count])
+	_check(outside_count == 2, "both allies follow the survivor back out of the safe room (%d/2)" % outside_count)
+	f.node.queue_free()
+	await physics_frame
+	await physics_frame

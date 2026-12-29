@@ -14,6 +14,13 @@ signal survivor_exited(survivor: Survivor)
 const GROUP: StringName = &"safe_rooms"
 
 var _inside: Array[Survivor] = []
+## Seconds after a target's centre leaves this room during which enemies still treat it as inside,
+## so stepping in and out at the edge cannot be punished instantly.
+const EXIT_GRACE: float = 0.75
+## Targets whose centre was inside on the previous check.
+var _was_inside: Dictionary = {}
+## Target instance id -> seconds of grace left.
+var _grace_left: Dictionary = {}
 
 
 func _ready() -> void:
@@ -24,6 +31,7 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_update_exit_grace(delta)
 	for survivor in _inside:
 		if not survivor.is_downed():
 			survivor.health.heal(heal_per_second * delta)
@@ -34,6 +42,40 @@ func contains(survivor: Survivor) -> bool:
 
 
 ## True when a world point is inside this room's box (used to let enemies already inside leave).
+## True when `body` is inside this room, or left it less than EXIT_GRACE seconds ago.
+func shelters(body: Node3D) -> bool:
+	if body == null or not is_instance_valid(body):
+		return false
+	return contains_point(body.global_position) or _grace_left.has(body.get_instance_id())
+
+
+func _update_exit_grace(delta: float) -> void:
+	var seen: Dictionary = {}
+	for group: StringName in [Survivor.GROUP, AllyFighter.GROUP]:
+		for node: Node in get_tree().get_nodes_in_group(group):
+			var body := node as Node3D
+			if body == null:
+				continue
+			var id := body.get_instance_id()
+			seen[id] = true
+			var inside := contains_point(body.global_position)
+			if inside:
+				_grace_left.erase(id)
+			elif _was_inside.get(id, false):
+				_grace_left[id] = EXIT_GRACE
+			elif _grace_left.has(id):
+				var left: float = _grace_left[id] - delta
+				if left <= 0.0:
+					_grace_left.erase(id)
+				else:
+					_grace_left[id] = left
+			_was_inside[id] = inside
+	for id: int in _was_inside.keys():
+		if not seen.has(id):
+			_was_inside.erase(id)
+			_grace_left.erase(id)
+
+
 func contains_point(point: Vector3) -> bool:
 	var shape_node := get_node_or_null("Shape") as CollisionShape3D
 	if shape_node == null:

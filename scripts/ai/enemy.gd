@@ -119,6 +119,8 @@ var _spring_left: float = -1.0
 var _growl_left: float = 0.0
 var _visual_base_scale: Vector3 = Vector3.ONE
 var _crowd: CrowdAgent
+## Seconds left before a target may be acquired again after giving up one inside a safe room.
+var _safe_room_lock_left: float = 0.0
 
 
 func _ready() -> void:
@@ -138,6 +140,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_flush_missed_avoidance()
+	_safe_room_lock_left = maxf(0.0, _safe_room_lock_left - delta)
 	_state_time += delta
 	_poise_timer = maxf(0.0, _poise_timer - delta)
 	if _poise_timer <= 0.0:
@@ -204,7 +207,7 @@ func hear_noise(origin: Vector3, radius: float, _source: Node) -> void:
 func investigate(position: Vector3) -> void:
 	if not _can_be_distracted():
 		return
-	_investigate_position = position
+	_investigate_position = _outside_safe_room(position)
 	_enter(State.INVESTIGATE)
 
 
@@ -212,6 +215,11 @@ func investigate(position: Vector3) -> void:
 ## even without line of sight (used by the Director for hordes).
 func hunt(new_target: Node3D, memory: float = 8.0) -> void:
 	if state == State.DEAD or new_target == null:
+		return
+	if _room_sheltering(new_target) != null:
+		# A target inside a safe room is out of reach: look outside its door instead.
+		if _can_be_distracted():
+			investigate(new_target.global_position)
 		return
 	target = new_target
 	_last_known_position = new_target.global_position
@@ -305,7 +313,7 @@ func _process_patrol(delta: float) -> void:
 
 func _process_investigate(delta: float) -> void:
 	if _self_in_safe_room():
-		_investigate_position = _safe_room_hold_position()
+		_investigate_position = _safe_room_hold_position(_room_containing(global_position))
 	elif _look_for_target():
 		return
 	if _flat_distance(_investigate_position) < 1.5:
@@ -343,10 +351,8 @@ func chase_speed_against(chased: Node3D) -> float:
 
 func _process_chase(delta: float) -> void:
 	if _target_in_safe_room() or _self_in_safe_room():
-		# Survivors inside a safe room are out of reach: wait outside the door instead.
-		target = null
-		_investigate_position = _safe_room_hold_position()
-		_enter(State.INVESTIGATE)
+		# Targets inside a safe room are out of reach: wait outside the door instead.
+		_give_up_safe_room_target()
 		return
 	if not _is_valid_target(target):
 		target = null
@@ -373,6 +379,9 @@ func _process_chase(delta: float) -> void:
 
 
 func _process_windup(delta: float) -> void:
+	if _target_in_safe_room() or _self_in_safe_room():
+		_give_up_safe_room_target()
+		return
 	_brake(delta)
 	if _is_valid_target(target) and _state_time < windup_time * windup_tracking:
 		_face(target.global_position - global_position, delta)
@@ -383,6 +392,10 @@ func _process_windup(delta: float) -> void:
 
 
 func _process_strike(_delta: float) -> void:
+	if _target_in_safe_room():
+		hitbox.active = false
+		_give_up_safe_room_target()
+		return
 	var forward := _forward()
 	velocity.x = forward.x * lunge_speed
 	velocity.z = forward.z * lunge_speed
@@ -453,7 +466,9 @@ func _look_for_target() -> bool:
 	var best: Node3D
 	var best_distance := INF
 	for candidate: Node3D in get_tree().get_nodes_in_group(Survivor.GROUP):
-		if not _is_valid_target(candidate) or not _can_see(candidate) or _survivor_in_safe_room(candidate):
+		if _safe_room_lock_left > 0.0:
+			return false
+		if not _is_valid_target(candidate) or not _can_see(candidate) or _room_sheltering(candidate) != null:
 			continue
 		var d := global_position.distance_to(candidate.global_position)
 		if d < best_distance:
@@ -472,38 +487,83 @@ func _look_for_target() -> bool:
 func _leave_safe_room_if_inside() -> bool:
 	if not _self_in_safe_room():
 		return false
-	_investigate_position = _safe_room_hold_position()
+	_investigate_position = _safe_room_hold_position(_room_containing(global_position))
 	_enter(State.INVESTIGATE)
 	return true
 
 
-## True when the current target is a survivor standing inside a safe room.
+## Seconds after giving up a target inside a safe room before this enemy may acquire one again.
+const SAFE_ROOM_REACQUIRE_COOLDOWN: float = 0.75
+
+## Drops the current target because it (or this enemy) is inside a safe room, and waits outside.
+func _give_up_safe_room_target() -> void:
+	var room := _room_sheltering(target)
+	if room == null and target != null and is_instance_valid(target):
+		room = _room_containing(target.global_position)
+	if room == null:
+		room = _room_containing(global_position)
+	target = null
+	_investigate_position = _safe_room_hold_position(room)
+	_safe_room_lock_left = SAFE_ROOM_REACQUIRE_COOLDOWN
+	_enter(State.INVESTIGATE)
+
+
+## True when the current target stands inside a safe room (survivor or ally).
 func _target_in_safe_room() -> bool:
-	return _survivor_in_safe_room(target)
+	return _room_sheltering(target) != null
 
 
-func _survivor_in_safe_room(node: Node3D) -> bool:
-	var survivor := node as Survivor
-	if survivor == null:
-		return false
+func _point_in_safe_room(point: Vector3) -> bool:
+	return _room_containing(point) != null
+
+
+## Room that shelters `body`: it is inside, or left less than the room's exit grace ago.
+func _room_sheltering(body: Node3D) -> SafeRoom:
+	if body == null or not is_instance_valid(body):
+		return null
 	for room: Node in get_tree().get_nodes_in_group(SafeRoom.GROUP):
-		if (room as SafeRoom).contains(survivor):
-			return true
-	return false
+		if (room as SafeRoom).shelters(body):
+			return room as SafeRoom
+	return null
+
+
+func _room_containing(point: Vector3) -> SafeRoom:
+	for room: Node in get_tree().get_nodes_in_group(SafeRoom.GROUP):
+		if (room as SafeRoom).contains_point(point):
+			return room as SafeRoom
+	return null
 
 
 ## True when this enemy itself stands inside a safe room.
 func _self_in_safe_room() -> bool:
-	for room: Node in get_tree().get_nodes_in_group(SafeRoom.GROUP):
-		if (room as SafeRoom).contains_point(global_position):
-			return true
-	return false
+	return _point_in_safe_room(global_position)
 
 
-## Where to wait outside the safe-room door: the door's hold point, or the last known spot if none.
-func _safe_room_hold_position() -> Vector3:
-	for door: Node in get_tree().get_nodes_in_group(&"safe_room_doors"):
-		return (door as SafeRoomDoor).hold_position()
+## A point inside a safe room is remapped to that room's door hold point.
+func _outside_safe_room(point: Vector3) -> Vector3:
+	var room := _room_containing(point)
+	if room == null:
+		return point
+	return _safe_room_hold_position(room)
+
+
+## Hold point of the door belonging to `room` (the nearest such door), or of the nearest door
+## when the room is unknown. Falls back to the last known spot if there is no door.
+func _safe_room_hold_position(room: SafeRoom = null) -> Vector3:
+	if room == null:
+		room = _room_containing(global_position)
+	var best: SafeRoomDoor
+	var best_distance := INF
+	for node: Node in get_tree().get_nodes_in_group(&"safe_room_doors"):
+		var door := node as SafeRoomDoor
+		if door == null or (room != null and door.safe_room != room):
+			continue
+		var d := global_position.distance_to(door.global_position)
+		if d < best_distance:
+			best = door
+			best_distance = d
+	if best != null:
+		return best.hold_position()
 	return _last_known_position
 
 

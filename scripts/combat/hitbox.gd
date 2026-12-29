@@ -49,6 +49,16 @@ func _physics_process(_delta: float) -> void:
 			continue
 		_already_hit.append(hurtbox)
 		var origin := source.global_position if source != null else global_position
+		if _blocked_by_safe_barrier(origin, hurtbox.global_position):
+			continue
 		var hit := HitData.create(damage, source, hurtbox.global_position - origin, knockback)
 		if hurtbox.take_hit(hit):
 			landed.emit(hurtbox)
+
+
+## True when an enemy-only safe-room barrier stands between the attacker and the victim, so a
+## strike cannot reach through the safe-room door.
+func _blocked_by_safe_barrier(from: Vector3, to: Vector3) -> bool:
+	var flat_from := Vector3(from.x, to.y, from.z)
+	var query := PhysicsRayQueryParameters3D.create(flat_from, to, Layers.SAFE_BARRIER)
+	return not get_world_3d().direct_space_state.intersect_ray(query).is_empty()

@@ -115,6 +115,8 @@ Doctor must have passed and launch must have imported the project. Drive with th
 | Director levers on the battlefield | `verify.sh drive director` | Struggling lowers the level, cruising raises it, spawn/gate/brute levers move |
 | Bot profile tables | `verify.sh drive profile` | `novice\|casual\|competent\|skilled` ranges |
 | Route helpers | `verify.sh drive route` | Playthrough waypoint skip / dodge-side helpers |
+| Crowd avoidance | `verify.sh drive crowd` | RVO avoidance cuts enemy overlap, per-body radii, repeat determinism |
+| Safe-room door | `verify.sh drive door` | Enemies and their strikes stay out of the safe room; survivor and allies pass through |
 | Full CI suite | `verify.sh drive ci` | Every check in `.github/workflows/smoke-test.yml`. Static greps in `verify.sh` are coupled to that workflow and fail if a pattern drifts. |
 
 Raw harness commands (same binaries CI uses):
@@ -127,6 +129,8 @@ tests/run_godot_test.sh difficulty_test.gd
 tests/run_godot_test.sh director_test.gd
 tests/run_godot_test.sh breathing_test.gd
 tests/run_godot_test.sh route_test.gd
+tests/run_godot_test.sh crowd_arena_test.gd
+tests/run_godot_test.sh safe_room_door_test.gd
 tests/check_playthrough.sh godot
 godot --headless --path . --fixed-fps 60 --script res://tests/playthrough.gd -- --scenario=walk --seed=1 --gateroute --duration=12
 ```
