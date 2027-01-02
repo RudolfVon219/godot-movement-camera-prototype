@@ -1,7 +1,19 @@
 extends SceneTree
-## Milestone B checks for respawn and revive. B1: bleed-out and manual respawn (R) restart the
-## director's encounter while keeping adaptive difficulty. Revival keeps the current encounter.
-## B6 can extend this harness with ally-revive and gamepad checks.
+## Milestone B checks for respawn, revive and gamepad input (B6 harness).
+## B-T1: bleed-out reset -> _check_bleed_out(); also the related reset cases _check_manual(),
+##       _check_removed_enemies(), _check_corpses(), _check_fall() and _check_scene_order().
+##       All six verify the reset state via _check_reset helper.
+##       Additional B-T1 checks: _check_safe_room(), _check_pre_reset_kills(), _check_recreation_data(), _check_revive()
+## B-T2: difficulty kept -> _check_bleed_out(), _check_manual()
+## B-T3: reset twice -> _check_idempotence(), _check_reentrancy() (re-entrant state via _check_reset helper)
+## B-T4: seeded RNG -> tests/seeded_rng_test.gd, _check_rng_unchanged() (reset preserves the director RNG),
+##       _check_idempotence() (same seed repeats spawns and gate plans across respawns)
+## B-T5: no global RNG -> tests/seeded_rng_test.gd, .github/workflows/smoke-test.yml, .cursor/skills/verify-godot-prototype/verify.sh
+## B-T6: goal distance after leaving a safe room -> _check_safe_goal_distance()
+## B-T7: ally revive -> _check_ally_revive() (including _check_ally_revive_interrupts()), _check_ally_revive_gaps(), _check_gamepad_revive()
+## B-T8: gamepad map and right-stick camera -> _check_gamepad_map(), _check_gamepad_play(), _check_gamepad_revive()
+## B-T9: existing suites -> .github/workflows/smoke-test.yml, .cursor/skills/verify-godot-prototype/verify.sh
+## B-T10: design guards -> _check_design_guards(), _check_gamepad_map() (no adaptive toggle)
 ## Run: godot --headless --path . --script res://tests/respawn_revive_input_test.gd
 
 const BATTLEFIELD := preload("res://scenes/battlefield.tscn")
@@ -56,6 +68,7 @@ func _run() -> void:
 	await _check_gamepad_map()
 	await _check_gamepad_play()
 	await _check_gamepad_revive()
+	await _check_design_guards()
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
 	else:
@@ -782,7 +795,7 @@ func _check_safe_goal_distance() -> void:
 	_walk(f, Vector3(7.0, 0.1, -132.0), Vector3(7.0, 0.1, -119.5), 120)
 	_check(d.phase == Director.Phase.SAFE and d.performance.skill == skill_safe
 		and d.performance.progress_speed == progress_safe and d.difficulty_level == level_safe,
-		"moving inside the safe room does not change the performance estimate or difficulty")
+		"B-T6: moving inside the safe room does not change the performance estimate or difficulty")
 	# Leave through the entrance, 1 m outside, beside where the survivor came in.
 	_walk(f, Vector3(7.0, 0.1, -119.5), Vector3(7.0, 0.1, -117.5), 20)
 	await _settle()
@@ -791,9 +804,9 @@ func _check_safe_goal_distance() -> void:
 	# First director tick after leaving, standing still.
 	_tick(f)
 	_check(absf(d.performance.progress_speed - progress_before) < 0.01,
-		"standing still after leaving is not read as a progress spike (%.4f -> %.4f)"
+		"B-T6: standing still after leaving is not read as a progress spike (%.4f -> %.4f)"
 		% [progress_before, d.performance.progress_speed])
-	_check_small_progress(f, "a small step after the first sample outside is measured from the current distance")
+	_check_small_progress(f, "B-T6: a small step after the first sample outside is measured from the current distance")
 	# Walking on toward the goal afterwards is measured normally.
 	progress_before = d.performance.progress_speed
 	var start := f.survivor.global_position
@@ -822,7 +835,7 @@ func _check_safe_goal_distance() -> void:
 	progress_before = d.performance.progress_speed
 	_tick(f)
 	_check(absf(d.performance.progress_speed - progress_before) < 0.01,
-		"leaving by the far side and standing still is not a progress spike (%.4f -> %.4f)"
+		"B-T6: leaving by the far side and standing still is not a progress spike (%.4f -> %.4f)"
 		% [progress_before, d.performance.progress_speed])
 	await _drop(f)
 
@@ -873,7 +886,7 @@ func _check_safe_goal_distance() -> void:
 		"setup: the distance before moving into the safe room differs from the exit by more than the teleport guard (%.2f vs %.2f)"
 		% [far_distance, exit_distance])
 	# Move on the first director tick outside: a preceding tick would replace even a stale baseline.
-	_check_small_progress(f, "after a move into the safe room, the first sample outside is not dropped as a teleport")
+	_check_small_progress(f, "B-T6: after a move into the safe room, the first sample outside is not dropped as a teleport")
 	await _drop(f)
 
 # --- B4: the survivor revives a downed ally ---------------------------------------------------
@@ -1839,4 +1852,297 @@ func _check_gamepad_revive() -> void:
 	_check(_revive_state(f) == "IDLE" and ally.state == AllyFighter.State.DOWNED,
 		"B5: gamepad X pressed out of range and held does not start a revive on entering range (%s)" % _revive_state(f))
 	_pad_button(JOY_BUTTON_X, false)
+	await _drop(f)
+
+const PICKUP_NAMES: Array[String] = ["pickup", "healthpack", "healthkit", "medkit", "medpack", "collectible", "collectable", "powerup"]
+const PICKUP_WORDS: Array[String] = ["ammo", "item", "loot", "orb", "heal", "heals", "healing", "drop", "drops", "health", "potion"]
+const CONTACT_SIGNALS: Array[String] = ["body_entered", "area_entered", "body_shape_entered", "area_shape_entered"]
+const CONTACT_PATTERN := "(?:body|area)(?:_shape)?_entered"
+const RESTORE_PATTERN := "(?:heal|revive|revive_now|restore(?:_[a-z0-9_]+)?|replenish(?:_[a-z0-9_]+)?|regenerate(?:_[a-z0-9_]+)?|recover_health|add_health|give_health|grant_health|increase_health|refill(?:_[a-z0-9_]+)?)"
+
+var _pickup_regexes: Dictionary = {}
+var _contact_script_cache: Dictionary = {}
+
+
+func _pickup_re(pattern: String) -> RegEx:
+	if not _pickup_regexes.has(pattern):
+		var r := RegEx.new()
+		if r.compile(pattern) != OK:
+			push_error("Invalid pickup guard pattern: " + pattern)
+		_pickup_regexes[pattern] = r
+	var cached: RegEx = _pickup_regexes[pattern]
+	return cached
+
+
+func _looks_like_pickup(text: String) -> bool:
+	var normal := text.to_lower().replace("_", "").replace("-", "").replace(" ", "")
+	for name_part in PICKUP_NAMES:
+		if normal.contains(name_part):
+			return true
+
+	# The existing health components and their HUD display are not pickups.
+	var cleaned := text
+	if cleaned in ["Health", "HealthBar", "HealthCaption"]:
+		return false
+	cleaned = cleaned.replace("res://scripts/combat/health.gd", "")
+	if cleaned.begins_with("[node "):
+		for allowed: String in ["Health", "HealthBar", "HealthCaption"]:
+			cleaned = cleaned.replace(" name=\"" + allowed + "\"", " name=\"\"")
+	elif cleaned.begins_with("[ext_resource ") and text.contains("path=\"res://scripts/combat/health.gd\""):
+		cleaned = _pickup_re(" id=\"(?:[0-9]+_)?health\"").sub(cleaned, "", true)
+	# Random UIDs are not descriptive names.
+	cleaned = _pickup_re("uid://[a-z0-9]+").sub(cleaned, "", true)
+
+	for m in _pickup_re("[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+").search_all(cleaned):
+		var token := m.get_string().to_lower()
+		for word in PICKUP_WORDS:
+			if token == word or token == word + "s":
+				return true
+		for compound: String in ["ammo", "loot", "potion", "health"]:
+			if token.contains(compound):
+				return true
+	return false
+
+
+func _pickup_indent(line: String) -> int:
+	var i := 0
+	while i < line.length() and (line[i] == "\t" or line[i] == " "):
+		i += 1
+	return i
+
+
+## Splits a script into functions; the empty key holds declarations outside functions.
+func _pickup_script_blocks(source: String) -> Dictionary:
+	var blocks: Dictionary = {"": ""}
+	var current := ""
+	var function_indent := 0
+	var declaration := _pickup_re("^[ \\t]*(?:static[ \\t]+)?func[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*\\(")
+	for raw_line in source.split("\n"):
+		var line := raw_line.replace("\r", "").get_slice("#", 0)
+		if line.strip_edges().is_empty():
+			continue
+		var m := declaration.search(line)
+		if m != null:
+			current = m.get_string(1)
+			function_indent = _pickup_indent(line)
+			line = line.substr(0, m.get_start(1)) + line.substr(m.get_end(1))
+			if not blocks.has(current):
+				blocks[current] = ""
+		elif current != "" and _pickup_indent(line) <= function_indent:
+			current = ""
+		blocks[current] = str(blocks[current]) + line + "\n"
+	return blocks
+
+
+func _restores_health(code: String) -> bool:
+	if _pickup_re("\\b" + RESTORE_PATTERN + "\\s*(?:\\(|\\.\\s*(?:call|call_deferred|callv|bind)\\b)").search(code) != null:
+		return true
+	if _pickup_re("\\b(?:call|call_deferred|callv)\\s*\\(\\s*&?[\"']" + RESTORE_PATTERN + "[\"']").search(code) != null:
+		return true
+	return _pickup_re("(?:\\b(?:health|hp)\\s*\\.\\s*current\\s*(?:\\+=|=(?!=))|\\bhealth\\s*\\.\\s*reset\\s*\\(|\\b(?:hp|current_health)\\s*\\+=)").search(code) != null
+
+
+func _pickup_arguments(code: String, start: int) -> String:
+	var depth := 0
+	for i in range(start, code.length()):
+		if code[i] == "(":
+			depth += 1
+		elif code[i] == ")":
+			if depth == 0:
+				return code.substr(start, i - start)
+			depth -= 1
+	return code.substr(start)
+
+
+## Follows contact handlers and the local or inherited functions they call.
+## Healing elsewhere, such as the safe room's periodic healing or AllyRevive, is allowed.
+func _contact_healing(sources: Array[String], extra_entry: String = "") -> bool:
+	var functions: Dictionary = {}
+	var entries: Array[String] = []
+	var legacy := _pickup_re("\\bconnect\\s*\\(\\s*&?[\"']" + CONTACT_PATTERN + "[\"']\\s*,")
+	var direct := _pickup_re("\\b" + CONTACT_PATTERN + "\\s*\\.\\s*connect\\s*\\(")
+	var contact := _pickup_re(CONTACT_PATTERN)
+	var awaited := _pickup_re("\\bawait\\b[^\\n]*" + CONTACT_PATTERN)
+	var identifiers := _pickup_re("[A-Za-z_][A-Za-z0-9_]*")
+
+	for source in sources:
+		var blocks := _pickup_script_blocks(source)
+		for key: String in blocks:
+			var code := str(blocks[key])
+			if key != "":
+				if not functions.has(key):
+					functions[key] = code
+				if contact.search(key) != null:
+					entries.append(key)
+			if awaited.search(code) != null and key != "":
+				entries.append(key)
+			for pattern: RegEx in [direct, legacy]:
+				for m in pattern.search_all(code):
+					var argument := _pickup_arguments(code, m.get_end())
+					var callback := argument.strip_edges()
+					# A directly connected restoring method, or a lambda that restores health.
+					if _restores_health(argument):
+						return true
+					var reference := _pickup_re("^[A-Za-z_][A-Za-z0-9_.$% /]*?\\.([A-Za-z_][A-Za-z0-9_]*)\\s*(?:,|$)").search(callback)
+					if reference != null and RegEx.create_from_string("^" + RESTORE_PATTERN + "$").search(reference.get_string(1)) != null:
+						return true
+					for id in identifiers.search_all(argument):
+						entries.append(id.get_string())
+
+	if extra_entry != "":
+		entries.append(extra_entry)
+		if _pickup_re("^" + RESTORE_PATTERN + "$").search(extra_entry) != null:
+			return true
+
+	var visited: Dictionary = {}
+	var calls := _pickup_re("\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\(|\\.\\s*(?:call|call_deferred|callv|bind)\\b)")
+	while not entries.is_empty():
+		var name_entry: String = entries.pop_back()
+		if visited.has(name_entry) or not functions.has(name_entry):
+			continue
+		visited[name_entry] = true
+		var body := str(functions[name_entry])
+		if _restores_health(body):
+			return true
+		for call_match in calls.search_all(body):
+			var called := call_match.get_string(1)
+			if functions.has(called) and not visited.has(called):
+				entries.append(called)
+	return false
+
+
+func _script_contact_healing(script: Script, extra_entry: String = "") -> bool:
+	var key := "%d:%s" % [script.get_instance_id(), extra_entry]
+	if _contact_script_cache.has(key):
+		var cached: bool = _contact_script_cache[key]
+		return cached
+	var sources: Array[String] = []
+	var current := script
+	while current != null:
+		var source := current.source_code
+		if source.is_empty() and current.resource_path.ends_with(".gd"):
+			source = FileAccess.get_file_as_string(current.resource_path)
+		sources.append(source)
+		current = current.get_base_script()
+	var result := _contact_healing(sources, extra_entry)
+	_contact_script_cache[key] = result
+	return result
+
+
+func _pickup_scripts(dir_path: String) -> Array[String]:
+	var files: Array[String] = []
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		push_error("Cannot scan " + dir_path)
+		return files
+	for file in dir.get_files():
+		if file.ends_with(".gd"):
+			files.append(dir_path.path_join(file))
+	for subdir in dir.get_directories():
+		files.append_array(_pickup_scripts(dir_path.path_join(subdir)))
+	files.sort()
+	return files
+
+
+func _scan_pickup_nodes(f: Field, check_scripts: bool = true) -> PackedStringArray:
+	var pickups := PackedStringArray()
+	var nodes: Array[Node] = [f.node]
+	while not nodes.is_empty():
+		var n: Node = nodes.pop_back()
+		nodes.append_array(n.get_children(true))
+		var labels := PackedStringArray([String(n.name), n.scene_file_path])
+		for group: StringName in n.get_groups():
+			labels.append(String(group))
+		var script: Script = n.get_script()
+		if script != null:
+			labels.append(script.resource_path)
+			labels.append(String(script.get_global_name()))
+		var found := false
+		for label in labels:
+			if _looks_like_pickup(label):
+				found = true
+				break
+		if script != null and _script_contact_healing(script):
+			found = true
+		# Also catches handlers connected in a scene or on a different node.
+		for signal_name in CONTACT_SIGNALS:
+			if not n.has_signal(signal_name):
+				continue
+			for connection: Dictionary in n.get_signal_connection_list(signal_name):
+				var callback: Callable = connection["callable"]
+				var target: Object = callback.get_object()
+				if target == null:
+					continue
+				var method := String(callback.get_method())
+				if _pickup_re("^" + RESTORE_PATTERN + "$").search(method) != null:
+					found = true
+				var target_script: Script = target.get_script()
+				if target_script != null and _script_contact_healing(target_script, method):
+					found = true
+		var node_name := String(n.name)
+		if node_name == "Health" and not (n is Health):
+			found = true
+		if found:
+			pickups.append(String(f.node.get_path_to(n)))
+
+	if check_scripts:
+		var files := _pickup_scripts("res://scripts")
+		_check(not files.is_empty(), "B-T10: gameplay scripts are available to scan for pickups")
+		for file in files:
+			var loaded: Script = load(file)
+			var suspicious := _looks_like_pickup(file)
+			if loaded == null:
+				suspicious = true
+			elif _script_contact_healing(loaded):
+				suspicious = true
+			if suspicious:
+				pickups.append(file)
+	return pickups
+
+
+func _check_design_guards() -> void:
+	var f := _load()
+	var p := f.survivor
+	_check(is_equal_approx(p.dodge_speed, 11.0) and is_equal_approx(p.dodge_duration, 0.32)
+		and is_equal_approx(p.iframe_duration, 0.24),
+		"B-T10: heavy dodge keeps speed 11.0, duration 0.32 and iframes 0.24 (%.2f, %.2f, %.2f)"
+		% [p.dodge_speed, p.dodge_duration, p.iframe_duration])
+
+	var names_ok := true
+	for label: String in ["Health", "HealthBar", "HealthCaption", "res://scripts/combat/health.gd", "[node name=\"Health\" type=\"Node\" parent=\".\"]", "AbsorbWall"]:
+		names_ok = names_ok and not _looks_like_pickup(label)
+	for label: String in ["AmmoBox", "Item", "Loot", "Orb", "HealStation", "EnemyDrop", "HealthStation", "potion_01"]:
+		names_ok = names_ok and _looks_like_pickup(label)
+	_check(names_ok, "B-T10: pickup names include the wider word list without flagging existing health components")
+
+	var pickups := _scan_pickup_nodes(f)
+	var scene_text := FileAccess.get_file_as_string(BATTLEFIELD.resource_path)
+	for raw_line in scene_text.split("\n"):
+		var line := raw_line.replace("\r", "")
+		if line.begins_with("[node ") or line.begins_with("[ext_resource "):
+			if _looks_like_pickup(line):
+				pickups.append(line)
+	for dependency in ResourceLoader.get_dependencies(BATTLEFIELD.resource_path):
+		if _looks_like_pickup(dependency):
+			pickups.append(dependency)
+	_check(not scene_text.is_empty() and pickups.is_empty(), "B-T10: the battlefield has no pickup nodes or scenes (%s)" % ", ".join(pickups))
+
+	# Exercise the director and a gate without waiting for the normal spawn delay.
+	var alive_before := f.director.alive_enemy_count()
+	f.director._spawn_timer = 0.0
+	_tick(f)
+	var director_spawned := f.director.alive_enemy_count() > alive_before
+	f.director.brute_chance = 1.0
+	var brute := f.director.spawn_enemy()
+	var gate := _gates(f)[0]
+	gate.armed = true
+	var gate_loaded := gate.load_enemies()
+	if gate_loaded:
+		gate.strike()
+	f.director.trigger_crescendo(f.survivor.global_position)
+	await _settle(5)
+	_check(director_spawned and brute != null and gate_loaded,
+		"B-T10: director, brute and gate spawn before the runtime pickup scan")
+	var runtime_pickups := _scan_pickup_nodes(f, false)
+	_check(runtime_pickups.is_empty(), "B-T10: the battlefield has no pickups after runtime spawning (%s)" % ", ".join(runtime_pickups))
 	await _drop(f)
